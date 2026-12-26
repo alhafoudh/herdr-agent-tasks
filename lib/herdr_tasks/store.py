@@ -7,6 +7,7 @@ import os
 import re
 import sys
 import tempfile
+from datetime import datetime
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "vendor"))
 
@@ -18,7 +19,7 @@ FILE = os.path.join(".claude", "tasks.yml")
 _STR = "tag:yaml.org,2002:str"
 _NOT_PRINTABLE = yaml.reader.Reader.NON_PRINTABLE
 _DOC_KEYS = ("next_id", "tasks")
-_TASK_KEYS = ("id", "title", "status", "worker", "description")
+_TASK_KEYS = ("id", "title", "status", "done_at", "worker", "description")
 
 
 class TaskError(Exception):
@@ -46,6 +47,10 @@ class Doc:
             if task["id"] == task_id:
                 return task
         raise TaskError("There is no task #%s." % task_id, code=4)
+
+
+def now():
+    return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
 # Finding
@@ -163,7 +168,7 @@ def _check_shape(root):
         if not isinstance(node, yaml.MappingNode):
             raise TaskError("A task must have a `title`.", line=_line(node))
         fields = _pairs(node)
-        for key in ("title", "status", "description"):
+        for key in ("title", "status", "done_at", "description"):
             if key in fields:
                 if not isinstance(fields[key], yaml.ScalarNode):
                     raise TaskError("`%s` must be text." % key, line=_line(fields[key]))

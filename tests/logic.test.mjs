@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 
 // Loaded as text: the mod folder has no package.json saying these are modules.
 const source = readFileSync(new URL("../mods/agent-tasks/logic.js", import.meta.url), "utf8");
-const { excerpt, agentState, needsTelling, dropTarget, moveArgs, message, question, sendArgs, promptKeys, canPrompt, currentTasks } =
+const { excerpt, agentState, needsTelling, dropTarget, moveArgs, message, question, sendArgs, promptKeys, canPrompt, currentTasks, groups } =
   await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 
 const since = "2026-12-26T21:40:09+01:00", at = Date.parse(since);
@@ -104,6 +104,20 @@ test("currentTasks: what the focused agent is working on, in list order", () => 
   assert.deepEqual(ids(undefined), []);
   // Another agent in that terminal now.
   assert.deepEqual(ids("t7", { terminals: { t7: up({ argv: ["zsh"] }) } }), []);
+});
+
+test("groups: the task done last comes first, those without a time at the end", () => {
+  const list = [[1, "2026-12-26T10:00:00+01:00"], [2, null], [3, "2026-12-26T09:30:00Z"], [4, "2026-12-25T23:00:00+01:00"], [5, null]]
+    .map(([id, done_at]) => ({ id, status: "done", done_at }));
+  assert.deepEqual(groups(list).done.map((t) => t.id), [3, 1, 4, 2, 5]);
+  assert.deepEqual(list.map((t) => t.id), [1, 2, 3, 4, 5]);
+});
+
+test("groups: done tasks come after all others, each group in list order", () => {
+  const list = [["done", 1], ["open", 2], ["hold", 3], ["done", 4], ["in_progress", 5]].map(([status, id]) => ({ id, status }));
+  const { active, done } = groups(list);
+  assert.deepEqual([active.map((t) => t.id), done.map((t) => t.id)], [[2, 3, 5], [1, 4]]);
+  assert.deepEqual(groups([]), { active: [], done: [] });
 });
 
 test("dropTarget", () => {

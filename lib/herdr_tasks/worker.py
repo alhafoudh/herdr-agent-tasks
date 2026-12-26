@@ -1,7 +1,5 @@
 """Which agent is working on a task: its session and its Herdr terminal."""
 
-from datetime import datetime
-
 from . import store
 
 
@@ -16,7 +14,7 @@ def current(env, cwd):
     found = {k: v for k, v in found.items() if v}
     if not found:
         return None
-    return dict(found, dir=cwd, since=datetime.now().astimezone().isoformat(timespec="seconds"))
+    return dict(found, dir=cwd, since=store.now())
 
 
 def is_caller(worker, env):

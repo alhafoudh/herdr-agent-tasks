@@ -13,7 +13,7 @@ export const statusArgs = (id, status) =>
   [COMMAND[status], String(id), ...(status === "in_progress" ? ["--no-worker"] : [])];
 
 export function openMenu(task, where, full) {
-  openOverlay({ mod: "agent-tasks", kind: "popup", width: 190, height: full ? 246 : 136, props: { menu: { task, where, full } } });
+  openOverlay({ mod: "agent-tasks", kind: "popup", width: 190, height: !full ? 136 : task.status === "done" ? 177 : 246, props: { menu: { task, where, full } } });
 }
 
 export class Menu {
@@ -22,8 +22,10 @@ export class Menu {
     this.items = [
       ...Object.keys(STATUS).map((status) => ({ status, label: STATUS[status].label })),
       ...(full ? [
-        { label: "Move to top", args: ["move", String(task.id), "--top"], line: true },
-        { label: "Move to bottom", args: ["move", String(task.id), "--bottom"] },
+        ...(task.status === "done" ? [] : [
+          { label: "Move to top", args: ["move", String(task.id), "--top"], line: true },
+          { label: "Move to bottom", args: ["move", String(task.id), "--bottom"] },
+        ]),
         { label: "Delete…", remove: true, line: true },
       ] : []),
     ];

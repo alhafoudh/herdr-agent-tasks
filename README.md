@@ -70,7 +70,7 @@ tasks:
 
 - The order is the priority. There is no other priority field.
 - `id` counts up and is never reused. A task you add by hand gets its id the next time the list is read.
-- `status` is `open`, `in_progress`, `hold` or `done`.
+- `status` is `open`, `in_progress`, `hold` or `done`. A done task has the time in `done_at`.
 - Descriptions are markdown and always stay `|` blocks.
 - While a task is in progress, `worker` says which agent has it: session, terminal, directory and start time.
 

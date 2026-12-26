@@ -57,6 +57,13 @@ export function needsTelling(task) {
   return Boolean(task.worker) && (task.status === "hold" || task.worker.seen !== task.rev);
 }
 
+// Done tasks are shown below all others, the one done last first. In the file they keep
+// their place, so opening one again puts it back where it was.
+export function groups(list) {
+  const when = (t) => Date.parse(t.done_at ?? "") || 0; // 0: marked done by hand, without a time
+  return { active: list.filter((t) => t.status !== "done"), done: list.filter((t) => t.status === "done").sort((a, b) => when(b) - when(a)) };
+}
+
 // The tasks the agent in terminal `address` is working on. `stateOf` gives a task's agentState.
 export function currentTasks(list, stateOf, address) {
   return address ? list.filter((t) => t.status === "in_progress" && t.worker && stateOf(t).terminal === address) : [];

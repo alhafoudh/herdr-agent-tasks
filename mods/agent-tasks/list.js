@@ -4,7 +4,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { checking, focused, layout, notify, openOverlay, panes, spaces, theme, watchFolder, window } from "herdr";
 import { changed, deliver, focusedAgent, jump, look, nextChange, prefill, resume, stateOf, tasks, tellKey, tellLater, telling } from "./api.js";
-import { currentTasks, dropTarget, excerpt, moveArgs, needsTelling } from "./logic.js";
+import { currentTasks, dropTarget, excerpt, groups, moveArgs, needsTelling } from "./logic.js";
 import { openMenu } from "./menu.js";
 import { agentWord, button, dot, icon, iconButton, statusIcon, stop } from "./ui.js";
 
@@ -43,7 +43,7 @@ export function openTask(task, where) {
 export class List {
   constructor(cx) {
     Object.assign(this, {
-      at: null, reply: null, error: null, seen: {}, all: localStorage.getItem("all") === "1",
+      at: null, reply: null, error: null, seen: {}, hideDone: localStorage.getItem("hide-done") === "1",
       loadedAt: 0, loading: null, again: false, run: 0, drag: null, rects: {}, goneAt: {}, watch: null, width: 360,
     });
     this.scroll = ScrollHandle.new();
@@ -164,8 +164,9 @@ export class List {
     cx.notify();
   }
 
+  // The rows that can be dragged: all but the done ones.
   rows() {
-    return (this.reply?.tasks ?? []).filter((t) => this.all || t.status !== "done");
+    return groups(this.reply?.tasks ?? []).active;
   }
 
   // Dragging. Positions and boxes are both in window pixels.
@@ -269,7 +270,7 @@ export class List {
       .when(Boolean(drag), (el) => el.on_window_mouse_move((e) => { this.rects[task.id] = e.bounds; }))
       .on_click(() => openTask(task, this.where()))
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openMenu(task, this.where(), true); })
-      .child(current ? div().w(14).flex_none() : h_flex().id(`grip-${task.id}`).w(14).h(20).flex_none().items_center().justify_center().text_color(t.dim).cursor_grab()
+      .child(current || done ? div().w(14).flex_none() : h_flex().id(`grip-${task.id}`).w(14).h(20).flex_none().items_center().justify_center().text_color(t.dim).cursor_grab()
         .hover((s) => s.text_color(t.foreground)).on_click(stop)
         .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.drag = { id: task.id, target: null, from: e.position.y }; this.rects = {}; cx.notify(); })
         .child(icon("grip-vertical", 14)))
@@ -304,11 +305,14 @@ export class List {
     if (error) return this.notice("Couldn't read the tasks", `${error.message}${error.line ? ` (tasks.yml, line ${error.line})` : ""}`);
     if (!reply) return this.notice("Loading tasks…", "");
     const add = button("add-first", "Add task…", () => openTask(null, this.where()), { before: icon("plus", 14) });
-    if (!rows.length && reply.tasks.length) return this.notice("All tasks are done", "Show them with the filter button above.", add);
-    if (!rows.length) return this.notice("No tasks yet", reply.path ?? `They will be kept in ${reply.dir}/.claude/tasks.yml`, add);
+    const t = theme(), done = this.hideDone ? [] : groups(reply.tasks).done;
+    if (!rows.length && !done.length && reply.tasks.length) return this.notice("All tasks are done", "Show them with the filter button above.", add);
+    if (!rows.length && !done.length) return this.notice("No tasks yet", reply.path ?? `They will be kept in ${reply.dir}/.claude/tasks.yml`, add);
     return v_flex().id("tasks-scroll").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll)
       .when(Boolean(this.drag), (el) => el.on_window_mouse_move((e) => { this.rects.body = e.bounds; }))
-      .children(rows.map((task, i) => this.row(task, i === rows.length - 1)));
+      .children(rows.map((task, i) => this.row(task, i === rows.length - 1)))
+      .when(rows.length > 0 && done.length > 0, (el) => el.child(div().h(24).flex_none().border_b(1).border_color(t.border)))
+      .children(done.map((task) => this.row(task, false)));
   }
 
   render() {
@@ -322,11 +326,11 @@ export class List {
         .child(icon("list-todo"))
         .child(div().font_semibold().child("Tasks"))
         .child(div().flex_1().text_size(12).text_color(t.dim).child(this.reply ? String(open) : ""))
-        .child(iconButton("show-done", "funnel", this.all ? "Hide done tasks" : "Show done tasks", (_e, cx) => {
-          this.all = !this.all;
-          localStorage.setItem("all", this.all ? "1" : "0");
+        .child(iconButton("show-done", "funnel", this.hideDone ? "Show done tasks" : "Hide done tasks", (_e, cx) => {
+          this.hideDone = !this.hideDone;
+          localStorage.setItem("hide-done", this.hideDone ? "1" : "0");
           cx.notify();
-        }, this.all))
+        }, this.hideDone))
         .when(Boolean(this.reply), (el) => el.child(iconButton("add", "plus", "Add task", () => openTask(null, this.where())))))
       .when(Boolean(current), (el) => el.child(current))
       .child(this.body());

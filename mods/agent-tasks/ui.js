@@ -13,8 +13,11 @@ export const STATUS = {
   done: { label: "Done", icon: "circle-check" },
 };
 
-export const statusIcon = (status, size) =>
-  icon(STATUS[status].icon, size).text_color(status === "in_progress" ? theme().accent : theme().dim);
+// Yellow, blue, purple and green of the theme. Each status has its own shape as well.
+export function statusIcon(status, size) {
+  const t = theme();
+  return icon(STATUS[status].icon, size).text_color({ open: t.ansi3, in_progress: t.ansi4, hold: t.ansi5, done: t.ansi2 }[status]);
+}
 
 const AGENT = { working: "Working", blocked: "Needs you", done: "Done", idle: "Idle" };
 export const agentWord = (state) => AGENT[state.status] ?? "";

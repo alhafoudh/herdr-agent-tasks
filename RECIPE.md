@@ -14,12 +14,13 @@ Before installing, know that the mod:
 
 A column, 360px by default, on `surface`:
 
-1. **Title row**, 42px, `chrome`: the `list-todo` icon, "Tasks", the number of tasks not done in `dim`, and two 26px icon buttons: show done tasks (`funnel`, `selected` while on) and add.
+1. **Title row**, 42px, `chrome`: the `list-todo` icon, "Tasks", the number of tasks not done in `dim`, and two 26px icon buttons: hide done tasks (`funnel`, `selected` while they are hidden) and add.
 2. **Current**, only while the focused pane's agent is working on a task: those tasks once more, on `chrome` under a small "Current" label, without the drag handle and agent line. It stays in view while the list scrolls. The tasks are in the list as well.
 3. **Rows** with a `border` line between them, 10px above and below. From the left: a drag handle, the status icon in a 20px button, then the title (medium weight, one line) with `#12` in `dim` at the right end. Below it up to two lines of the description as plain text, 12px `muted`.
-4. **Agent line** in a task in progress, 26px on `raised`: a status dot, `space / tab`, "Working", "Needs you", "Done" or "Idle", and an arrow. Under it, when the agent has an older version, "Agent hasn't seen the latest edit" (or "Agent doesn't know it's on hold") with a Tell button.
+4. **Done tasks**, `dim` and struck through, below all others after a 24px gap, the one done last on top (`done_at`). They have no drag handle. In the file they keep their place, so opening one again puts it back where it was.
+5. **Agent line** in a task in progress, 26px on `raised`: a status dot, `space / tab`, "Working", "Needs you", "Done" or "Idle", and an arrow. Under it, when the agent has an older version, "Agent hasn't seen the latest edit" (or "Agent doesn't know it's on hold") with a Tell button.
 
-Status icons: circle, clock in `accent` (in progress), circle-pause (hold, the whole row `dim`), circle-check (done, struck through).
+Status icons: circle in `ansi3` yellow (open), clock in `ansi4` blue (in progress), circle-pause in `ansi5` purple (hold, the text `dim`), circle-check in `ansi2` green (done, the text `dim` and the title struck through).
 
 Empty states are centered: loading, "No tasks yet" with the path and an add button, "All tasks are done", "Couldn't read the tasks" with the message and line, "herdr-tasks is not installed".
 
@@ -74,7 +75,7 @@ Empty states are centered: loading, "No tasks yet" with the path and an add butt
 ## Done when
 
 - Adding a task in a shell shows it in the panel by itself.
-- Dragging the last row to the top puts it first in `herdr-tasks list`, with done tasks hidden in between.
+- Dragging the last row to the top puts it first in `herdr-tasks list`, also when done tasks sit in between in the file.
 - `herdr-tasks start 1` run by an agent shows its place and status, and clicking that focuses its pane.
 - Save and tell delivers one message. While the agent asks for permission, nothing is typed and Tell is off.
 - After quitting the agent, the task says "Agent gone" and nothing can be sent to the shell left in that terminal.

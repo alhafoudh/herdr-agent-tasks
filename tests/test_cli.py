@@ -1,4 +1,5 @@
 import os
+from datetime import datetime
 
 from tests.helpers import BIN, CliTest
 
@@ -74,6 +75,21 @@ class Cli(CliTest):
         for command, status in [("start", "in_progress"), ("hold", "hold"), ("open", "open"), ("done", "done")]:
             self.assertEqual(self.json(command, "1")["task"]["status"], status)
         self.assertEqual(self.ids(), [1, 2])
+
+    def test_done_records_when(self):
+        self.add("a")
+        self.assertIsNone(self.json("show", "1")["task"]["done_at"])
+        when = self.json("done", "1")["task"]["done_at"]
+        self.assertIsNotNone(datetime.fromisoformat(when).tzinfo)
+        self.assertEqual(self.json("list", "--all")["tasks"][0]["done_at"], when)
+        # Marking it again is not finishing it again.
+        with open(self.path, encoding="utf-8") as f:
+            text = f.read()
+        with open(self.path, "w", encoding="utf-8") as f:
+            f.write(text.replace(when, "2026-01-02T03:04:05+01:00"))
+        self.assertEqual(self.json("done", "1")["task"]["done_at"], "2026-01-02T03:04:05+01:00")
+        self.assertIsNone(self.json("open", "1")["task"]["done_at"])
+        self.assertNotIn("done_at", self.read())
 
     def test_start_refuses_held_task(self):
         self.add("a")

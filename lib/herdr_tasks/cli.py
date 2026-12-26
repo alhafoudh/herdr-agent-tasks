@@ -137,6 +137,7 @@ def _public(task):
         "id": task["id"], "title": task["title"], "status": task["status"],
         "description": store.clean_description(task.get("description")),
         "rev": _rev(task), "worker": task.get("worker"),
+        "done_at": task.get("done_at") or None if task["status"] == "done" else None,
     }
 
 
@@ -269,11 +270,16 @@ def _status(status):
                 if who and not worker.is_caller(who, os.environ):
                     notes.append("Was in progress by %s." % worker.name(who))
                 task["status"] = status
+                task.pop("done_at", None)
                 task.pop("worker", None)
                 me = None if args.no_worker else worker.current(os.environ, os.getcwd())
                 if me:
                     task["worker"] = dict(me, seen=_rev(task))
                 return notes
+            if status != "done":
+                task.pop("done_at", None)
+            elif task["status"] != "done" or not task.get("done_at"):
+                task["done_at"] = store.now()
             task["status"] = status
             # Someone else's hold stays linked until that agent knows about it.
             if status != "hold" or (who and worker.is_caller(who, os.environ)):
