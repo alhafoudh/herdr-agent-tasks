@@ -57,6 +57,11 @@ export function needsTelling(task) {
   return Boolean(task.worker) && (task.status === "hold" || task.worker.seen !== task.rev);
 }
 
+// The tasks the agent in terminal `address` is working on. `stateOf` gives a task's agentState.
+export function currentTasks(list, stateOf, address) {
+  return address ? list.filter((t) => t.status === "in_progress" && t.worker && stateOf(t).terminal === address) : [];
+}
+
 // Where a dragged row would land. `rows` are the visible ones, top to bottom; null
 // while they have not been measured.
 export function dropTarget(rows, y) {

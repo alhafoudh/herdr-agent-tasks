@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 
 // Loaded as text: the mod folder has no package.json saying these are modules.
 const source = readFileSync(new URL("../mods/agent-tasks/logic.js", import.meta.url), "utf8");
-const { excerpt, agentState, needsTelling, dropTarget, moveArgs, message, question, sendArgs, promptKeys, canPrompt } =
+const { excerpt, agentState, needsTelling, dropTarget, moveArgs, message, question, sendArgs, promptKeys, canPrompt, currentTasks } =
   await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 
 const since = "2026-12-26T21:40:09+01:00", at = Date.parse(since);
@@ -91,6 +91,19 @@ test("needsTelling", () => {
   assert.equal(needsTelling(task({ rev: "bbbb" })), true);
   assert.equal(needsTelling(task({ status: "hold" })), true);
   assert.equal(needsTelling(task({ worker: null, rev: "bbbb" })), false);
+});
+
+test("currentTasks: what the focused agent is working on, in list order", () => {
+  const list = [task({ id: 1, worker: null, status: "open" }), task({ id: 2 }), task({ id: 3, worker: { ...worker, terminal: "t9" } }),
+    task({ id: 4, status: "hold" }), task({ id: 5 })];
+  const w = world({ agents: [agent(), agent("idle", "t9")], terminals: { t7: up(), t9: up() } });
+  const ids = (address, over = {}) => currentTasks(list, (t) => agentState(t.worker, { ...w, ...over }), address).map((t) => t.id);
+  assert.deepEqual(ids("t7"), [2, 5]);
+  assert.deepEqual(ids("t9"), [3]);
+  assert.deepEqual(ids("t1"), []);
+  assert.deepEqual(ids(undefined), []);
+  // Another agent in that terminal now.
+  assert.deepEqual(ids("t7", { terminals: { t7: up({ argv: ["zsh"] }) } }), []);
 });
 
 test("dropTarget", () => {

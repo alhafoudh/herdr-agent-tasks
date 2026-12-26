@@ -14,9 +14,10 @@ Before installing, know that the mod:
 
 A column, 360px by default, on `surface`:
 
-1. **Title row**, 42px, `chrome`: the `list-todo` icon, "Tasks", the number of tasks not done in `dim`, and two 26px icon buttons: show done tasks (`selected` while on) and add.
-2. **Rows** with a `border` line between them, 10px above and below. From the left: a drag handle, the status icon in a 20px button, then the title (medium weight, one line) with `#12` in `dim` at the right end. Below it up to two lines of the description as plain text, 12px `muted`.
-3. **Agent line** in a task in progress, 26px on `raised`: a status dot, `space / tab`, "Working", "Needs you", "Done" or "Idle", and an arrow. Under it, when the agent has an older version, "Agent hasn't seen the latest edit" (or "Agent doesn't know it's on hold") with a Tell button.
+1. **Title row**, 42px, `chrome`: the `list-todo` icon, "Tasks", the number of tasks not done in `dim`, and two 26px icon buttons: show done tasks (`funnel`, `selected` while on) and add.
+2. **Current**, only while the focused pane's agent is working on a task: those tasks once more, on `chrome` under a small "Current" label, without the drag handle and agent line. It stays in view while the list scrolls. The tasks are in the list as well.
+3. **Rows** with a `border` line between them, 10px above and below. From the left: a drag handle, the status icon in a 20px button, then the title (medium weight, one line) with `#12` in `dim` at the right end. Below it up to two lines of the description as plain text, 12px `muted`.
+4. **Agent line** in a task in progress, 26px on `raised`: a status dot, `space / tab`, "Working", "Needs you", "Done" or "Idle", and an arrow. Under it, when the agent has an older version, "Agent hasn't seen the latest edit" (or "Agent doesn't know it's on hold") with a Tell button.
 
 Status icons: circle, clock in `accent` (in progress), circle-pause (hold, the whole row `dim`), circle-check (done, struck through).
 

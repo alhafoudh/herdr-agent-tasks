@@ -4,7 +4,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { checking, focused, layout, notify, openOverlay, panes, spaces, theme, watchFolder, window } from "herdr";
 import { changed, deliver, focusedAgent, jump, look, nextChange, prefill, resume, stateOf, tasks, tellKey, tellLater, telling } from "./api.js";
-import { dropTarget, excerpt, moveArgs, needsTelling } from "./logic.js";
+import { currentTasks, dropTarget, excerpt, moveArgs, needsTelling } from "./logic.js";
 import { openMenu } from "./menu.js";
 import { agentWord, button, dot, icon, iconButton, statusIcon, stop } from "./ui.js";
 
@@ -206,7 +206,7 @@ export class List {
     cx.notify();
   }
 
-  agentLines(task, held) {
+  agentLines(task, held, reminderOnly = false) {
     const t = theme(), state = this.state(task);
     if (state.kind === "none") return [];
     const gone = state.kind === "gone", canJump = Boolean(state.terminal);
@@ -221,10 +221,10 @@ export class List {
         .on_click((_e, cx) => { cx.stop_propagation(); jump(state); }).child(icon("arrow-up-right", 14).text_color(t.muted)))
       .when(gone && state.canResume, (el) => el.hover((s) => s.bg(t.selected)).tooltip("Continue the session in a new tab")
         .on_click((_e, cx) => { cx.stop_propagation(); resume(task.worker); }).child("Resume").child(icon("rotate-ccw", 14).text_color(t.muted)));
-    if (gone || !needsTelling(task)) return [line];
+    if (gone || !needsTelling(task)) return reminderOnly ? [] : [line];
     const busy = telling.has(tellKey(task, this.where())), off = state.kind !== "live" || busy;
-    return [line, h_flex().id(`tell-row-${task.id}`).h(30).pl(8).pr(4).gap(7).items_center().text_size(12).text_color(t.muted)
-      .border_t(1).border_color(t.border).on_mouse_down("left", stop).on_click(stop)
+    return [...(reminderOnly ? [] : [line]), h_flex().id(`tell-row-${task.id}`).h(30).pl(8).pr(4).gap(7).items_center().text_size(12).text_color(t.muted)
+      .when(!reminderOnly, (el) => el.border_t(1).border_color(t.border)).on_mouse_down("left", stop).on_click(stop)
       .child(div().flex_1().min_w(0).truncate().child(held ? "Agent doesn't know it's on hold" : "Agent hasn't seen the latest edit"))
       .child(button(`tell-${task.id}`, busy ? "Telling…" : "Tell",
         (_e, cx) => { cx.stop_propagation(); this.tell(task, cx); }, { disabled: off, height: 22 }))];
@@ -243,20 +243,33 @@ export class List {
       .child(icon("play", 13));
   }
 
-  row(task, last) {
-    const t = theme(), held = task.status === "hold", done = task.status === "done", { drag } = this;
+  // What the focused agent is working on, above the list and always in view. The same
+  // tasks stay in the list, where they can be dragged.
+  current() {
+    const t = theme(), found = currentTasks(this.reply?.tasks ?? [], (task) => this.state(task), focusedAgent()?.address);
+    if (!found.length) return null;
+    return v_flex().id("tasks-current").flex_none().bg(t.chrome).border_b(1).border_color(t.border)
+      // A scroll area takes all the height it may have, so only when it is needed.
+      .when(found.length > 2, (el) => el.h(260).overflow_y_scrollbar())
+      .child(div().flex_none().pl(14).pt(8).text_size(11).text_color(t.muted).child("Current"))
+      .children(found.map((task) => this.row(task, false, true)));
+  }
+
+  // `current`: the copy above the list. It has no handle, and leaves out the agent, who is in focus.
+  row(task, last, current = false) {
+    const t = theme(), held = task.status === "hold", done = task.status === "done", drag = current ? null : this.drag;
     // Two lines of about 6 px characters, beside the 64 px of handle, icon and padding.
-    const text = excerpt(task.description, Math.max(40, Math.floor((this.width - 64) / 6) * 2 - 8)), agent = task.worker ? this.agentLines(task, held) : [];
-    const target = focusedAgent();
+    const text = excerpt(task.description, Math.max(40, Math.floor((this.width - 64) / 6) * 2 - 8)), agent = task.worker ? this.agentLines(task, held, current) : [];
+    const target = current ? null : focusedAgent();
     const above = drag?.target?.before === task.id, below = Boolean(drag?.target?.bottom) && last;
     const mark = (el) => el.absolute().left(8).right(8).h(2).rounded(1).bg(t.accent);
     return h_flex().id(`task-${task.id}`).relative().flex_none().w_full().items_start().pl(6).pr(12).py(10).gap(6)
-      .border_b(1).border_color(t.border)
+      .when(!current, (el) => el.border_b(1).border_color(t.border))
       .when(!drag, (el) => el.hover((s) => s.bg(t.hover)))
       .when(Boolean(drag), (el) => el.on_window_mouse_move((e) => { this.rects[task.id] = e.bounds; }))
       .on_click(() => openTask(task, this.where()))
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openMenu(task, this.where(), true); })
-      .child(h_flex().id(`grip-${task.id}`).w(14).h(20).flex_none().items_center().justify_center().text_color(t.dim).cursor_grab()
+      .child(current ? div().w(14).flex_none() : h_flex().id(`grip-${task.id}`).w(14).h(20).flex_none().items_center().justify_center().text_color(t.dim).cursor_grab()
         .hover((s) => s.text_color(t.foreground)).on_click(stop)
         .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.drag = { id: task.id, target: null, from: e.position.y }; this.rects = {}; cx.notify(); })
         .child(icon("grip-vertical", 14)))
@@ -291,7 +304,7 @@ export class List {
     if (error) return this.notice("Couldn't read the tasks", `${error.message}${error.line ? ` (tasks.yml, line ${error.line})` : ""}`);
     if (!reply) return this.notice("Loading tasks…", "");
     const add = button("add-first", "Add task…", () => openTask(null, this.where()), { before: icon("plus", 14) });
-    if (!rows.length && reply.tasks.length) return this.notice("All tasks are done", "Show them with the check button above.", add);
+    if (!rows.length && reply.tasks.length) return this.notice("All tasks are done", "Show them with the filter button above.", add);
     if (!rows.length) return this.notice("No tasks yet", reply.path ?? `They will be kept in ${reply.dir}/.claude/tasks.yml`, add);
     return v_flex().id("tasks-scroll").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll)
       .when(Boolean(this.drag), (el) => el.on_window_mouse_move((e) => { this.rects.body = e.bounds; }))
@@ -299,7 +312,7 @@ export class List {
   }
 
   render() {
-    const t = theme(), open = (this.reply?.tasks ?? []).filter((x) => x.status !== "done").length;
+    const t = theme(), open = (this.reply?.tasks ?? []).filter((x) => x.status !== "done").length, current = this.current();
     return v_flex().id("tasks").size_full().min_h(0).overflow_hidden().bg(t.surface).text_size(13).text_color(t.foreground)
       .on_size_change((size, cx) => { this.width = size.width; cx.notify(); })
       .when(Boolean(this.drag), (el) => el.cursor_grabbing()
@@ -309,12 +322,13 @@ export class List {
         .child(icon("list-todo"))
         .child(div().font_semibold().child("Tasks"))
         .child(div().flex_1().text_size(12).text_color(t.dim).child(this.reply ? String(open) : ""))
-        .child(iconButton("show-done", "circle-check", this.all ? "Hide done tasks" : "Show done tasks", (_e, cx) => {
+        .child(iconButton("show-done", "funnel", this.all ? "Hide done tasks" : "Show done tasks", (_e, cx) => {
           this.all = !this.all;
           localStorage.setItem("all", this.all ? "1" : "0");
           cx.notify();
         }, this.all))
         .when(Boolean(this.reply), (el) => el.child(iconButton("add", "plus", "Add task", () => openTask(null, this.where())))))
+      .when(Boolean(current), (el) => el.child(current))
       .child(this.body());
   }
 }
