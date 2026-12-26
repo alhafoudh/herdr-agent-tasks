@@ -6,7 +6,7 @@ A side panel with the task list of the project in focus, kept in `.claude/tasks.
 
 Before installing, know that the mod:
 - runs programs: `herdr-tasks` on the machine of the space (local or remote, through herdr's `exec`), `hc get` and `hc send`, and `claude --resume` in a new tab when you click Resume;
-- types into an agent's terminal, only when you choose to tell it about a change, and never while it waits for your answer;
+- types into an agent's terminal, only when you choose to tell it about a change or hand it a task, and never while it waits for your answer;
 - reads and writes `.claude/tasks.yml` of the project in focus, through `herdr-tasks`;
 - never reaches the network.
 
@@ -29,6 +29,7 @@ Empty states are centered: loading, "No tasks yet" with the path and an add butt
 - It follows the focused pane's folder. The file is the nearest `.claude/tasks.yml` there or above.
 - It reloads when the file changes (a folder watch), and every 5 s while shown. Remote spaces are only polled.
 - Click a row to open it, the status icon to set the status, right-click for the row menu (statuses, Move to top, Move to bottom, Delete). Drag by the handle: the row fades and a 2px `accent` line shows where it lands; near the edges the list scrolls.
+- While the focused pane runs an agent, open tasks and tasks in progress have a play button after their number. It types "Work on task 12. Run herdr-tasks show 12 first." into that agent's prompt, without sending it, and focuses the pane. It is missing for held and done tasks and for the agent that already has the task, and refuses while the agent waits for an answer.
 - The agent line focuses that agent's pane. When the agent is gone it says "Agent gone" with Resume, which continues the Claude Code session in a new tab.
 - **Telling the agent.** Saving an edit, holding or deleting a task with a running agent asks first: change only, or change and tell. An agent that is blocked can't be told; the question offers to go to it instead, and the reminder stays until it knows. An agent that reads the task by itself clears it too.
 - In the dialog `cmd-s` saves and Esc cancels, asking when there are unsaved changes. If the task was changed meanwhile, Save offers Overwrite or Load the new version.
@@ -62,6 +63,7 @@ Empty states are centered: loading, "No tasks yet" with the path and an add butt
 - Herdr closes a dialog on Esc before `on_key_down` sees it. To ask about unsaved text first, bind `escape` with `cx.bind_keys` in a `key_context` of your own.
 - Build a command's arguments when the question is answered, not when it is asked: the text can still be edited in between.
 - A resumed session runs in another terminal. It is found by its session id in the terminal's `argv`.
+- `hc send` always presses Enter. To only fill in a prompt, use `hc keys`, which knows letters, digits and little punctuation (no `#`, quotes or accents, capitals as `shift+w`), and has no check of its own for a blocked agent.
 - Never use `hc send --force`: a blocked agent would take the text as its answer.
 - `closeOverlay` cancels what that copy is waiting for, so an overlay finishes its command before it closes.
 - `line_height` takes `"17px"`; a bare number is a multiple.

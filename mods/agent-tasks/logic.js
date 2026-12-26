@@ -34,11 +34,15 @@ export function agentState(worker, world) {
   return { kind: "gone", canResume };
 }
 
+function isShell(argv) {
+  const program = (argv?.[0] ?? "").split("/").pop().replace(/^-/, "");
+  return /^(ba|z|fi|da|k|tc|c|nu)?sh$|^(nu|pwsh|powershell|elvish|xonsh)$/.test(program);
+}
+
 // The same address can later hold a plain shell or another agent.
 function isWorker(worker, now, first) {
-  const program = (now.argv?.[0] ?? "").split("/").pop().replace(/^-/, "");
   // Herdr can still list an agent that was started from a nested shell and has quit.
-  if (/^(ba|z|fi|da|k|tc|c|nu)?sh$|^(nu|pwsh|powershell|elvish|xonsh)$/.test(program)) return false;
+  if (isShell(now.argv)) return false;
   if (!first || (worker.session && now.argv?.includes(worker.session))) return true;
   if (worker.pid && now.pid && String(now.pid) !== String(worker.pid)) return false;
   return now.created <= Date.parse(worker.since) + 1000; // `since` is in whole seconds
@@ -97,6 +101,21 @@ export function question(kind, state, task) {
   if (kind === "delete")
     return { text: `Delete #${task.id}? This can't be undone.`, buttons: [back, { id: "only", label: "Delete", primary: true }] };
   return null;
+}
+
+// A request to work on a task, as keys for `hc keys`: typed into the agent's prompt without
+// Enter. Those are only letters, digits and a little punctuation, so the task's title,
+// quotes and # can't be part of it.
+export function promptKeys(task) {
+  return [...`Work on task ${task.id}. Run herdr-tasks show ${task.id} first.`]
+    .map((c) => (c === " " ? "space" : /[A-Z]/.test(c) ? `shift+${c.toLowerCase()}` : c));
+}
+
+// Why nothing can be typed into a terminal now, or null when it can. `now` is what runs in
+// front there: { status, argv }. A blocked agent would take the keys as its answer.
+export function canPrompt(now) {
+  if (now?.status === "blocked") return "It is waiting for your answer. Answer it first.";
+  return now?.argv && !isShell(now.argv) && ["idle", "working", "done"].includes(now.status) ? null : "There is no agent in that terminal.";
 }
 
 // Arguments for hc, or null when a message could land in the wrong place: a shell would

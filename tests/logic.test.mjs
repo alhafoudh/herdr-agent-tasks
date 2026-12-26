@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 
 // Loaded as text: the mod folder has no package.json saying these are modules.
 const source = readFileSync(new URL("../mods/agent-tasks/logic.js", import.meta.url), "utf8");
-const { excerpt, agentState, needsTelling, dropTarget, moveArgs, message, question, sendArgs } =
+const { excerpt, agentState, needsTelling, dropTarget, moveArgs, message, question, sendArgs, promptKeys, canPrompt } =
   await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 
 const since = "2026-12-26T21:40:09+01:00", at = Date.parse(since);
@@ -150,6 +150,22 @@ test("nothing to ask without an agent, except before deleting", () => {
     assert.equal(ask("hold", state), null);
     assert.deepEqual(ask("delete", state), ["Delete #12? This can't be undone.", "Back", "*Delete"]);
   }
+});
+
+test("promptKeys types a request without sending it", () => {
+  const keys = promptKeys(task());
+  const typed = keys.map((k) => (k === "space" ? " " : k.startsWith("shift+") ? k.slice(6).toUpperCase() : k)).join("");
+  assert.equal(typed, "Work on task 12. Run herdr-tasks show 12 first.");
+  // Only what `hc keys` knows, and nothing that would submit it.
+  for (const k of keys) assert.match(k, /^([a-z0-9.,-]|space|shift\+[a-z])$/);
+});
+
+test("canPrompt: a ready agent in front, never one that waits for an answer", () => {
+  const now = (status, argv = ["claude"]) => ({ status, argv });
+  for (const status of ["idle", "working", "done"]) assert.equal(canPrompt(now(status)), null, status);
+  assert.match(canPrompt(now("blocked")), /waiting for your answer/);
+  for (const state of [now(null), now("error"), now("idle", ["-zsh"]), now("idle", null), null])
+    assert.match(canPrompt(state), /no agent/i);
 });
 
 test("sendArgs never types into something that is not a ready agent", () => {

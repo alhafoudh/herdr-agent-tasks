@@ -1,8 +1,8 @@
 // Everything that leaves the mod: the herdr-tasks CLI, and Herdr's agents.
 // `where` is { cwd, on }: a directory, and the machine it is on (null for this one).
 
-import { agents, exec, hc, notify, run, spaces, terminals } from "herdr";
-import { agentState, message, sendArgs } from "./logic.js";
+import { agents, exec, focused, hc, notify, run, spaces, terminals } from "herdr";
+import { agentState, canPrompt, message, promptKeys, sendArgs } from "./logic.js";
 
 // Runs one command and returns its JSON. Throws { code, message, line }; code 127 when
 // the program is not there.
@@ -73,6 +73,31 @@ export async function freshState(task, where) {
 
 export function jump(state) {
   run("agent.focus", { terminal: state.terminal });
+}
+
+// The agent in the focused pane, or null.
+export function focusedAgent() {
+  const terminal = focused()?.terminal;
+  return terminal ? agents().find((a) => a.address === terminal) ?? null : null;
+}
+
+// Types a request to work on the task into an agent's prompt and goes there. Not sent: the
+// person reads it and presses Enter. Asks for the status right before typing.
+export async function prefill(task, terminal) {
+  let why;
+  try {
+    const r = await hc(["get", terminal, "--json"]);
+    const t = r.code === 0 ? JSON.parse(r.stdout) : null;
+    why = canPrompt(t && { status: t.status?.state ?? null, argv: t.foreground?.argv ?? null });
+    if (!why) {
+      const typed = await hc(["keys", terminal, ...promptKeys(task)]);
+      if (typed.code !== 0) why = (typed.stderr || typed.stdout).trim() || "hc keys failed.";
+    }
+  } catch (error) {
+    why = error?.message ?? String(error);
+  }
+  if (why) notify({ title: `Couldn't hand over #${task.id}`, body: why, level: "warning" });
+  run("agent.focus", { terminal });
 }
 
 export function resume(worker) {

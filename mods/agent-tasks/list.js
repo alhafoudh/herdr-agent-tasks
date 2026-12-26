@@ -3,7 +3,7 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { checking, focused, layout, notify, openOverlay, panes, spaces, theme, watchFolder, window } from "herdr";
-import { changed, deliver, jump, look, nextChange, resume, stateOf, tasks, tellKey, tellLater, telling } from "./api.js";
+import { changed, deliver, focusedAgent, jump, look, nextChange, prefill, resume, stateOf, tasks, tellKey, tellLater, telling } from "./api.js";
 import { dropTarget, excerpt, moveArgs, needsTelling } from "./logic.js";
 import { openMenu } from "./menu.js";
 import { agentWord, button, dot, icon, iconButton, statusIcon, stop } from "./ui.js";
@@ -230,10 +230,24 @@ export class List {
         (_e, cx) => { cx.stop_propagation(); this.tell(task, cx); }, { disabled: off, height: 22 }))];
   }
 
+  // Writes a request into the focused agent's prompt, for the person to send. Not for held
+  // and done tasks, nor for the agent that has the task already; those keep the space, so
+  // the numbers stay in line.
+  handOver(task, target) {
+    const t = theme(), lane = h_flex().id(`hand-over-${task.id}`).size(20).flex_none().items_center().justify_center().rounded(5);
+    const state = this.state(task);
+    if (!["open", "in_progress"].includes(task.status) || state.terminal === target.address) return lane;
+    return lane.text_color(t.dim).hover((s) => s.bg(t.selected).text_color(t.foreground))
+      .tooltip("Write to the focused agent, without sending").on_mouse_down("left", stop)
+      .on_click((_e, cx) => { cx.stop_propagation(); cx.spawn(() => prefill(task, target.address)); })
+      .child(icon("play", 13));
+  }
+
   row(task, last) {
     const t = theme(), held = task.status === "hold", done = task.status === "done", { drag } = this;
     // Two lines of about 6 px characters, beside the 64 px of handle, icon and padding.
     const text = excerpt(task.description, Math.max(40, Math.floor((this.width - 64) / 6) * 2 - 8)), agent = task.worker ? this.agentLines(task, held) : [];
+    const target = focusedAgent();
     const above = drag?.target?.before === task.id, below = Boolean(drag?.target?.bottom) && last;
     const mark = (el) => el.absolute().left(8).right(8).h(2).rounded(1).bg(t.accent);
     return h_flex().id(`task-${task.id}`).relative().flex_none().w_full().items_start().pl(6).pr(12).py(10).gap(6)
@@ -253,7 +267,8 @@ export class List {
         .child(h_flex().gap(8).items_center()
           .child(div().flex_1().min_w(0).truncate().font_medium().text_color(held || done ? t.dim : t.foreground)
             .when(done, (el) => el.line_through()).child(task.title))
-          .child(div().flex_none().text_size(12).text_color(t.dim).child(`#${task.id}`)))
+          .child(div().flex_none().text_size(12).text_color(t.dim).child(`#${task.id}`))
+          .when(Boolean(target), (el) => el.child(this.handOver(task, target))))
         .when(Boolean(text), (el) => el.child(div().mt(2).text_size(12).text_color(held || done ? t.dim : t.muted).line_height("17px").max_h(34).overflow_hidden().child(text)))
         .when(agent.length > 0, (el) => el.child(v_flex().mt(7).rounded(6).overflow_hidden().bg(t.raised).children(agent))))
       .when(above, (el) => el.child(mark(div()).top(-1)))

@@ -2,7 +2,7 @@
 
 A task list per project, shared by you and your coding agents. It replaces the TODO.md files agents leave around.
 
-- **A Tasks panel in [Herdr.app](https://herdr.dev)**: browse, reorder by dragging, hold, edit, and jump to the agent working on a task.
+- **A Tasks panel in [Herdr.app](https://herdr.dev)**: browse, reorder by dragging, hold, edit, hand a task to the focused agent, and jump to the agent working on one.
 - **`herdr-tasks`**, a command that does the same for agents and scripts.
 - **A skill** that tells an agent about it, switched on per project.
 - **One file**, `.claude/tasks.yml`, that you can read and edit by hand.
