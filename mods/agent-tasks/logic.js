@@ -1,0 +1,109 @@
+// Decisions without any UI, so they can be tested outside Herdr. Imports nothing.
+
+// A description as one plain line for the list.
+export function excerpt(markdown, max = 200) {
+  const text = (markdown ?? "")
+    .replace(/^ {0,3}(```|~~~)[\s\S]*?(^ {0,3}\1.*$|$(?![\s\S]))/gm, "")
+    .replace(/^\s*(#{1,6}\s+|>\s?)+/gm, "")
+    .replace(/^\s*([-*+]|\d+[.)])\s+(\[[ xX]\]\s+)?/gm, "")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/(\*\*|__)(?=\S)(.+?)(?<=\S)\1/g, "$2")
+    .replace(/(^|[^\w*])([*_])(?=[^\s*_])(.+?)(?<=[^\s*_])\2(?![\w*])/g, "$1$3")
+    .replace(/`/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return text.length > max ? `${text.slice(0, max).trimEnd()}…` : text;
+}
+
+// What is behind a task's worker now. `world`: agents() of Herdr, `terminals` (address ->
+// { created, pid, argv } of what runs in front there, null when there is no such terminal,
+// missing while unknown), the machine of the space, and `resumed`, a terminal started to
+// resume the worker's session.
+export function agentState(worker, world) {
+  if (!worker) return { kind: "none", canResume: false };
+  const canResume = Boolean(worker.session) && worker.agent === "claude-code";
+  const first = worker.terminal && (world.machine ? `${world.machine}/${worker.terminal}` : worker.terminal);
+  for (const terminal of [first, world.resumed]) {
+    const agent = terminal && world.agents.find((a) => a.address === terminal);
+    if (!agent) continue;
+    const now = world.terminals[terminal];
+    if (now === undefined) return { kind: "checking", terminal, label: place(agent), canResume };
+    if (!now || !isWorker(worker, now, terminal === first)) continue;
+    return { kind: agent.status === "blocked" ? "blocked" : "live", terminal, label: place(agent), status: agent.status, canResume };
+  }
+  return { kind: "gone", canResume };
+}
+
+// The same address can later hold a plain shell or another agent.
+function isWorker(worker, now, first) {
+  const program = (now.argv?.[0] ?? "").split("/").pop().replace(/^-/, "");
+  // Herdr can still list an agent that was started from a nested shell and has quit.
+  if (/^(ba|z|fi|da|k|tc|c|nu)?sh$|^(nu|pwsh|powershell|elvish|xonsh)$/.test(program)) return false;
+  if (!first || (worker.session && now.argv?.includes(worker.session))) return true;
+  if (worker.pid && now.pid && String(now.pid) !== String(worker.pid)) return false;
+  return now.created <= Date.parse(worker.since) + 1000; // `since` is in whole seconds
+}
+
+function place(agent) {
+  return agent.tab_name ? `${agent.space_name} / ${agent.tab_name}` : agent.space_name;
+}
+
+// The agent has an older version of the task, or doesn't know it is on hold.
+export function needsTelling(task) {
+  return Boolean(task.worker) && (task.status === "hold" || task.worker.seen !== task.rev);
+}
+
+// Where a dragged row would land. `rows` are the visible ones, top to bottom; null
+// while they have not been measured.
+export function dropTarget(rows, y) {
+  if (!rows.length) return null;
+  const next = rows.find((r) => y < r.top + r.height / 2);
+  return next ? { before: next.id } : { bottom: true };
+}
+
+// The CLI arguments for that, or null when the order stays the same.
+export function moveArgs(id, target, order) {
+  const from = order.indexOf(id);
+  const to = target.bottom ? order.length : order.indexOf(target.before);
+  if (to === from || to === from + 1) return null;
+  return target.bottom
+    ? ["move", String(id), "--after", String(order[order.length - 1])]
+    : ["move", String(id), "--before", String(target.before)];
+}
+
+export function message(kind, task) {
+  // Nothing a shell would act on, in case the agent quits just before this arrives.
+  const name = `task #${task.id} "${task.title.replace(/["`$\\!]/g, "")}"`;
+  if (kind === "hold") return `The user put ${name} on hold. Stop working on it.`;
+  if (kind === "delete") return `The user deleted ${name}. Stop working on it.`;
+  return `The user changed ${name}. Run "herdr-tasks show ${task.id}" to see it.`;
+}
+
+// What to ask before a change that the task's agent should know about. Button ids:
+// back, only (just the change), tell (change, then message), go (change, then jump).
+export function question(kind, state, task) {
+  const verb = { edit: "Save", hold: "Hold", delete: "Delete" }[kind];
+  const back = { id: "back", label: "Back" };
+  if (state.kind === "live")
+    return {
+      text: `${state.label} ${state.status === "working" ? "is working on this task" : "has this task open"}.`,
+      buttons: [back, { id: "only", label: `${verb} only` }, { id: "tell", label: `${verb} and tell agent`, primary: true }],
+    };
+  if (state.kind === "blocked")
+    return {
+      text: `${state.label} is waiting for your answer, so it can't be told now.`,
+      buttons: [back, { id: "go", label: `${verb} and go to agent` }, { id: "only", label: `${verb} only`, primary: true }],
+    };
+  if (kind === "delete")
+    return { text: `Delete #${task.id}? This can't be undone.`, buttons: [back, { id: "only", label: "Delete", primary: true }] };
+  return null;
+}
+
+// Arguments for hc, or null when a message could land in the wrong place: a shell would
+// run it as a command, a blocked agent could take it as an answer. Never --force.
+export function sendArgs(state, text) {
+  if (state.kind !== "live") return null;
+  if (state.status === "working" || state.status === "idle")
+    return ["send", "--json", "--if", state.status, state.terminal, text];
+  return state.status === "done" ? ["send", "--json", state.terminal, text] : null;
+}

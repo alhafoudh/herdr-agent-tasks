@@ -1,0 +1,7 @@
+.claude/superpowers/
+.superpowers/
+__pycache__/
+# Written by the Herdr app into every mod folder
+gpui-kit.d.ts
+jsconfig.json
+.DS_Store
