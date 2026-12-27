@@ -197,7 +197,8 @@ test("canPrompt: a ready agent in front, never one that waits for an answer", ()
 
 test("sendArgs never types into something that is not a ready agent", () => {
   assert.deepEqual(sendArgs(live, "hi"), ["send", "--json", "--if", "working", "t7", "hi"]);
-  assert.deepEqual(sendArgs(idle, "hi"), ["send", "--json", "--if", "idle", "t7", "hi"]);
+  // Herdr turns "done" into "idle" once the user looked, the core does not: --if idle would be refused.
+  assert.deepEqual(sendArgs(idle, "hi"), ["send", "--json", "t7", "hi"]);
   assert.deepEqual(sendArgs(agentState(worker, world({ agents: [agent("done")] })), "hi"), ["send", "--json", "t7", "hi"]);
   const shell = agentState(worker, world({ agents: [] })), checking = agentState(worker, world({ terminals: {} }));
   for (const state of [blocked, gone, shell, checking, agentState(null, world()), agentState(worker, world({ agents: [agent("error")] }))])

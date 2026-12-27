@@ -3,26 +3,60 @@
 A task list per project, shared by you and your coding agents. It replaces the TODO.md files agents leave around.
 
 - **A Tasks panel in [Herdr.app](https://herdr.dev)**: browse, reorder by dragging, hold, edit, hand a task to the focused agent, and jump to the agent working on one.
-- **`herdr-tasks`**, a command that does the same for agents and scripts.
+- **`herdr-tasks`**, a command that does the same for agents and scripts. It works without Herdr.app too.
 - **A skill** that tells an agent about it, switched on per project.
 - **One file**, `.claude/tasks.yml`, that you can read and edit by hand.
 
-![Tasks panel](preview.png)
+![A Claude Code session next to the Tasks panel, which shows the task it is working on](preview.png)
 
-It keeps and shows tasks. It does not tell agents how to work, with one exception: a task on hold must not be executed.
+It keeps and shows tasks. It does not tell agents how to work, with one exception: the skill tells them never to work on a task that is on hold.
+
+## How a task is tied to an agent
+
+When an agent runs `herdr-tasks start 12`, the task goes in progress and remembers who took it. The command reads that from its own environment, so the agent does not have to say who it is:
+
+| Kept in the task | Comes from | Used for |
+|---|---|---|
+| `session` | `CLAUDE_CODE_SESSION_ID` | resuming the conversation, and recognizing it in another terminal |
+| `terminal` | `HC_TERMINAL_ID` | finding the pane, its status, and sending messages |
+| `pid`, `since` | `CLAUDE_PID`, the clock | telling this agent from a later one in the same terminal |
+| `seen` | a hash of the title and description | knowing whether the agent has the latest version |
+
+In the panel this gives you:
+
+- **Where it runs.** The task shows the agent's space and tab and whether it is working, idle, done or needs you. Click that line to go to its pane.
+- **Current.** The panel follows the pane in focus: its folder decides which task list you see, and the task its agent is working on is repeated on top.
+- **Handing over.** The play button types a request to work on that task into the focused agent's prompt. You read it and press Enter.
+- **Resuming.** When the agent has quit, the task says "Agent gone". For Claude Code, Resume opens the same session in a new tab.
+
+The link ends when the task is done or open again. One session can have several tasks in progress, but a task has one agent: when another one starts it, the task moves to that agent.
+
+### Changing a task while an agent works on it
+
+Agents do not notice that a task has changed. So when you save an edit, hold or delete a task that has a running agent, the panel asks whether to tell it:
+
+![The task dialog, asking whether to save only or to save and tell the agent](images/edit.png)
+
+The agent gets a short message in its terminal and reads the task again:
+
+![The agent reads the changed task and updates its plan](images/told.png)
+
+If you choose not to tell it, the task says "Agent hasn't seen the latest edit" until you press Tell or the agent reads the task by itself. Nothing is sent to an agent that is waiting for your answer, because it could take the message as the answer.
 
 ## Install
 
-Needs Python 3.8 or newer, on macOS or Linux. Nothing to `pip install`.
+Needs Python 3.8 or newer, on macOS or Linux. Nothing to `pip install`. The panel needs Herdr.app.
 
 ```sh
 git clone https://github.com/alhafoudh/herdr-agent-tasks ~/Projects/herdr-agent-tasks
 cd ~/Projects/herdr-agent-tasks
+mkdir -p ~/.local/bin    # has to be on your PATH
 ln -s "$PWD/bin/herdr-tasks" ~/.local/bin/herdr-tasks
+herdr-app do layout.clone '{"name":"main","as":"mine"}'    # skip if you have a layout of your own
 ln -s "$PWD/mods/agent-tasks" ~/.config/herdr-app/mods/agent-tasks
 ```
 
-Herdr docks the panel on the right the first time it sees the mod. To put it beside Files and Changes with a button in the tab bar, see [RECIPE.md](RECIPE.md).
+Herdr.app docks the panel on the right of the layout on screen the first time it sees the mod. Its own layouts are read-only and stay as they are, so switch to one of yours first. [RECIPE.md](RECIPE.md) shows how to put it beside Files and Changes, with a button in the tab bar. It also describes the whole mod, in enough detail for an agent to build its own version.
 
 For spaces on other machines, install the command there too. The panel runs it on the machine the space is on.
 
@@ -43,14 +77,16 @@ herdr-tasks add "Fix login" -d "text"      # or -F file, -F - for standard input
 herdr-tasks edit 12 --title "New" -d "text"
 herdr-tasks move 12 --top         # --bottom, --before 7, --after 7 (also for add)
 herdr-tasks start 12              # in progress, linked to the agent that runs it
-herdr-tasks open 12 | hold 12 | done 12
+herdr-tasks open 12               # also: hold 12, done 12
 herdr-tasks rm 12
 herdr-tasks clear-done
 herdr-tasks path                  # the file in use
-herdr-tasks skill on | off | status
+herdr-tasks skill on              # also: skill off, skill status
 ```
 
-Every command takes `--json` and `--dir`. Exit codes: 0 fine, 1 error, 2 wrong usage, 3 the task changed since `--expect`, 4 no such task.
+Every command takes `--json` and `--dir`. In a script, `edit --expect REV` saves only if the task still has the `rev` you read with `--json`.
+
+Exit codes: 0 fine, 1 error, 2 wrong usage, 3 the task changed since `--expect`, 4 no such task.
 
 The file is the nearest `.claude/tasks.yml` in the current directory or above it, below your home directory. Without one, `add` creates it in the current directory.
 
@@ -72,7 +108,7 @@ tasks:
 - `id` counts up and is never reused. A task you add by hand gets its id the next time the list is read.
 - `status` is `open`, `in_progress`, `hold` or `done`. A done task has the time in `done_at`.
 - Descriptions are markdown and always stay `|` blocks.
-- While a task is in progress, `worker` says which agent has it: session, terminal, directory and start time.
+- While a task is in progress, `worker` says which agent has it.
 
 Whether the file belongs in git is up to you. If you commit it, the session ids and local paths of tasks in progress go with it.
 
@@ -83,7 +119,7 @@ Several programs can change the file at once: every change takes a lock (`flock`
 - **YAML comments are lost** when the file is written. Fields the tool does not know are kept.
 - An editor does not take the lock, so saving by hand at the very moment an agent changes the file can overwrite that change.
 - Not on Windows yet.
-- Resume is only for Claude Code. Other agents running in Herdr get the link to their pane.
+- Resume is only for Claude Code. Other agents running in Herdr.app get the link to their pane.
 
 ## Development
 
@@ -95,4 +131,6 @@ herdr-app check mods/agent-tasks
 
 `vendor/yaml` is [PyYAML](https://pyyaml.org) 6.0.3, the last version for Python 3.8 and 3.9 (macOS ships 3.9), without its C extension. Icons are from [Lucide](https://lucide.dev). Licenses are next to each.
 
-MIT
+## License
+
+[MIT](LICENSE)

@@ -134,7 +134,8 @@ export function canPrompt(now) {
 // run it as a command, a blocked agent could take it as an answer. Never --force.
 export function sendArgs(state, text) {
   if (state.kind !== "live") return null;
-  if (state.status === "working" || state.status === "idle")
-    return ["send", "--json", "--if", state.status, state.terminal, text];
-  return state.status === "done" ? ["send", "--json", state.terminal, text] : null;
+  if (state.status === "working") return ["send", "--json", "--if", "working", state.terminal, text];
+  // No --if for these: Herdr shows a done agent as idle once the user has looked at it, but
+  // for hc it stays done, which --if can't name. hc itself refuses a blocked agent.
+  return state.status === "idle" || state.status === "done" ? ["send", "--json", state.terminal, text] : null;
 }
