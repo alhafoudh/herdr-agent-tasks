@@ -148,12 +148,12 @@ export function question(kind, state, task) {
   return null;
 }
 
-// A request to work on a task, as keys for `hc keys`: typed into the agent's prompt without
-// Enter. Those are only letters, digits and a little punctuation, so the task's title,
-// quotes and # can't be part of it.
+// A request to work on a task, as keys for `terminal.send_key`: typed into the agent's
+// prompt without Enter. Only letters, digits and a little punctuation, so the task's title,
+// quotes and # are not part of it.
 export function promptKeys(task) {
   return [...`Work on task ${task.id}. Run herdr-tasks show ${task.id} first.`]
-    .map((c) => (c === " " ? "space" : /[A-Z]/.test(c) ? `shift+${c.toLowerCase()}` : c));
+    .map((c) => (c === " " ? "space" : /[A-Z]/.test(c) ? `shift-${c.toLowerCase()}` : c));
 }
 
 // Why nothing can be typed into a terminal now, or null when it can. `now` is what runs in

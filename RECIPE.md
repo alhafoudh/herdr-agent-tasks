@@ -6,7 +6,7 @@ A side panel with the task list of the project in focus, kept in `.claude/tasks.
 
 Before installing, know that the mod:
 - needs the `herdr-tasks` command, which is in `bin/`, `lib/` and `vendor/` of this repo and not in the mod folder. Without it the panel only says that it is not installed;
-- runs programs: `herdr-tasks` on the machine of the space (local or remote, through herdr's `exec`), `hc get`, `hc send` and `hc keys`, and `claude --resume` in a new tab when you click Resume;
+- runs programs: `herdr-tasks` on the machine of the space (local or remote, through herdr's `exec`), `hc get` and `hc send`, and `claude --resume` in a new tab when you click Resume;
 - types into an agent's terminal, only when you choose to tell it about a change or hand it a task, and never while it waits for your answer;
 - reads and writes `.claude/tasks.yml` of the project in focus, through `herdr-tasks`;
 - never reaches the network.
@@ -121,7 +121,7 @@ For Claude Code, `start` also sets `worker.timed_from`, and `worker.claude_dir` 
 - A terminal address alone does not identify an agent. After a reboot Herdr gives a restored pane the same address with a plain shell in it, and a message sent there would run as a command. An agent can also be followed by another one there, and Herdr can keep listing an agent that quit to a nested shell. So the mod asks `hc get` what is in front: not a shell, the process that ran `start` (`foreground.pid`), in a terminal older than the work (`created_ms`).
 - Herdr shows a done agent as idle once you have looked at it, but for `hc` it stays done. `hc send --if idle` is then refused, and `--if` has no value for done. Use `--if working` for a working agent and no `--if` for the other two.
 - Never use `hc send --force`: a blocked agent would take the text as its answer. Without it `hc` refuses a blocked agent by itself.
-- `hc send` always presses Enter. To only fill in a prompt, use `hc keys`, which knows letters, digits and little punctuation (no `#`, quotes or accents, capitals as `shift+w`), and has no check of its own for a blocked agent.
+- `hc send` always presses Enter. To only fill in a prompt, run the app command `terminal.send_key` once for each character (capitals as `shift-w`, a space as `space`). It types at once, but the terminal must be in a pane, and it neither checks for a blocked agent nor reports a failure. `hc keys` does the same job slowly: it waits until about 3 s after the person's last key in that terminal, then takes 32 ms for each key.
 - Take quotes, backticks, `$`, `\` and `!` out of a title before it goes into a message, in case a shell gets it after all.
 - `hc send` waits while you have a draft in that terminal, up to a minute. Send from the panel, not from the dialog, which is closed by then.
 - Claude Code writes a question to its session file only once it is answered, and `call-started` not for every command (not for `sleep`, for one). So the file alone can't tell that an agent is waiting right now; Herdr can.

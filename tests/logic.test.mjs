@@ -181,10 +181,10 @@ test("nothing to ask without an agent, except before deleting", () => {
 
 test("promptKeys types a request without sending it", () => {
   const keys = promptKeys(task());
-  const typed = keys.map((k) => (k === "space" ? " " : k.startsWith("shift+") ? k.slice(6).toUpperCase() : k)).join("");
+  const typed = keys.map((k) => (k === "space" ? " " : k.startsWith("shift-") ? k.slice(6).toUpperCase() : k)).join("");
   assert.equal(typed, "Work on task 12. Run herdr-tasks show 12 first.");
-  // Only what `hc keys` knows, and nothing that would submit it.
-  for (const k of keys) assert.match(k, /^([a-z0-9.,-]|space|shift\+[a-z])$/);
+  // Only what `terminal.send_key` was tried with, and nothing that would submit it.
+  for (const k of keys) assert.match(k, /^([a-z0-9.,-]|space|shift-[a-z])$/);
 });
 
 test("canPrompt: a ready agent in front, never one that waits for an answer", () => {

@@ -81,17 +81,15 @@ export function focusedAgent() {
 }
 
 // Types a request to work on the task into an agent's prompt and goes there. Not sent: the
-// person reads it and presses Enter. Asks for the status right before typing.
+// person reads it and presses Enter. Asks for the status right before typing. Not with
+// `hc keys`: it waits until the terminal was quiet for 3 s, then takes 32 ms for each key.
 export async function prefill(task, terminal) {
   let why;
   try {
     const r = await hc(["get", terminal, "--json"]);
     const t = r.code === 0 ? JSON.parse(r.stdout) : null;
     why = canPrompt(t && { status: t.status?.state ?? null, argv: t.foreground?.argv ?? null });
-    if (!why) {
-      const typed = await hc(["keys", terminal, ...promptKeys(task)]);
-      if (typed.code !== 0) why = (typed.stderr || typed.stdout).trim() || "hc keys failed.";
-    }
+    if (!why) for (const keys of promptKeys(task)) run("terminal.send_key", { terminal, keys });
   } catch (error) {
     why = error?.message ?? String(error);
   }
