@@ -19,7 +19,7 @@ FILE = os.path.join(".claude", "tasks.yml")
 _STR = "tag:yaml.org,2002:str"
 _NOT_PRINTABLE = yaml.reader.Reader.NON_PRINTABLE
 _DOC_KEYS = ("next_id", "tasks")
-_TASK_KEYS = ("id", "title", "status", "done_at", "worker", "description")
+_TASK_KEYS = ("id", "title", "status", "done_at", "spent", "worker", "description")
 
 
 class TaskError(Exception):
@@ -173,6 +173,9 @@ def _check_shape(root):
                 if not isinstance(fields[key], yaml.ScalarNode):
                     raise TaskError("`%s` must be text." % key, line=_line(fields[key]))
                 _keep_as_text(fields[key])
+        spent = fields.get("spent")
+        if spent and not (isinstance(spent, yaml.ScalarNode) and re.fullmatch("[0-9]+", spent.value)):
+            raise TaskError("`spent` must be a whole number of seconds.", line=_line(spent))
         if isinstance(fields.get("worker"), yaml.MappingNode):
             for value in _pairs(fields["worker"]).values():
                 _keep_as_text(value)
@@ -212,6 +215,8 @@ def _parse(text):
         task["description"] = clean_description(task.get("description"))
         if not task["description"]:
             del task["description"]
+        if "spent" in task:
+            task["spent"] = int(task["spent"])
         if not isinstance(task.get("worker"), dict):
             task.pop("worker", None)
     return _number(data)

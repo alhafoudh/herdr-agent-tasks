@@ -2,7 +2,7 @@
 // `where` is { cwd, on }: a directory, and the machine it is on (null for this one).
 
 import { agents, exec, focused, hc, notify, run, spaces, terminals } from "herdr";
-import { agentState, canPrompt, message, promptKeys, sendArgs } from "./logic.js";
+import { agentState, canPrompt, message, noteTitle, promptKeys, sendArgs } from "./logic.js";
 
 // Runs one command and returns its JSON. Throws { code, message, line }; code 127 when
 // the program is not there.
@@ -18,8 +18,7 @@ export async function tasks([command, ...args], where) {
   try { reply = JSON.parse(result.stdout); } catch {}
   if (reply?.error) throw reply.error;
   if (result.code === 0 && reply) {
-    // Repairs, such as a repeated number that was given out again.
-    for (const note of reply.notes ?? []) if (/^Two tasks/.test(note)) notify({ title: "A task got a new number", body: note, level: "warning" });
+    for (const note of reply.notes ?? []) if (noteTitle(note)) notify({ title: noteTitle(note), body: note, level: "warning" });
     return reply;
   }
   const text = (result.stderr || result.stdout).trim();

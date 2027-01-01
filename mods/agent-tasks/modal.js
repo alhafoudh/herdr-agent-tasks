@@ -5,7 +5,7 @@ import { v_flex, h_flex, Editor, EditorState, Input, InputState, Popover, TextVi
 import { closeOverlay, settings, theme } from "herdr";
 import { carryOut, jump, look, nextChange, resume, stateOf, tasks, tellKey, tellLater, telling } from "./api.js";
 import { changeArgs } from "./ask.js";
-import { needsTelling, question } from "./logic.js";
+import { duration, needsTelling, question, shownSpent, steady } from "./logic.js";
 import { statusArgs } from "./menu.js";
 import { STATUS, agentWord, button, dot, icon, iconButton, questionRow, statusIcon } from "./ui.js";
 
@@ -16,6 +16,7 @@ export class Modal {
     Object.assign(this, {
       task, where, overlay, seen: {}, width: 960, preview: false,
       ask: null, busy: null, picking: false, error: null, closed: false,
+      askedAt: Date.now(), typing: false, ownTime: "",
     });
     const t = theme();
     this.handle = cx.focus_handle();
@@ -27,6 +28,15 @@ export class Modal {
     this.title.on("change", (_e, cx) => { this.error = null; cx.notify(); });
     this.text.on("change", (_e, cx) => cx.notify());
     this.title.on("submit", (_e, cx) => this.save(cx));
+    if (task) {
+      this.time = InputState.new({ placeholder: "No time", value: "" });
+      this.time.on("change", (_e, cx) => { if (this.timeChanged()) this.error = null; cx.notify(); });
+      this.time.on("submit", (_e, cx) => this.save(cx));
+      this.time.on("focus", () => { this.typing = true; });
+      this.time.on("blur", () => { this.typing = false; });
+      this.showTime();
+      cx.timer.every(1000, () => this.showTime());
+    }
     // Herdr closes a dialog on Esc before on_key_down gets it. A binding of our own comes first.
     cx.bind_keys([{ keystroke: "escape", action: "agent_tasks_escape", context: "AgentTasksModal" }]);
     const first = task ? this.handle : this.title;
@@ -48,17 +58,21 @@ export class Modal {
     this.closed = true;
     this.title.release();
     this.text.release();
+    this.time?.release();
   }
 
   async refresh(cx) {
     if (!this.task) return;
     try {
+      const askedAt = Date.now();
       const { task } = await tasks(["show", String(this.task.id)], this.where);
       const seen = await look(task.worker, this.where.on);
       if (this.closed) return;
       // The saved title and text stay as they were opened, so a save still notices the change.
-      this.task = { ...this.task, status: task.status, worker: task.worker, current: task.rev };
+      this.task = { ...this.task, status: task.status, worker: task.worker, current: task.rev, spent: task.spent, timed: task.timed };
       this.seen = seen;
+      this.askedAt = askedAt;
+      this.showTime();
       cx.notify();
     } catch {
       // Deleted or unreadable: saving says so.
@@ -79,8 +93,30 @@ export class Modal {
     return text.trim() ? `${text}\n` : "";
   }
 
-  dirty() {
+  // Keeps the time field up to date, until the user is in it or has changed it.
+  showTime() {
+    if (this.closed || this.typing || this.timeChanged()) return;
+    this.shown = steady(this.shown, shownSpent(this.task, this.state(), this.askedAt, Date.now()));
+    const text = duration(this.shown, true);
+    if (text === this.ownTime) return;
+    this.ownTime = text;
+    this.time.set_value(text);
+  }
+
+  timeChanged() {
+    return Boolean(this.time) && this.time.value().trim() !== this.ownTime;
+  }
+
+  timeArg() {
+    return `--time=${this.time.value().trim() || "0"}`;
+  }
+
+  textChanged() {
     return this.title.value() !== (this.task?.title ?? "") || this.body() !== (this.task?.description ?? "");
+  }
+
+  dirty() {
+    return this.textChanged() || this.timeChanged();
   }
 
   leave() {
@@ -105,6 +141,7 @@ export class Modal {
     const args = ["edit", ...(overwrite || !this.task.rev ? [] : [`--expect=${this.task.rev}`])];
     if (this.title.value() !== this.task.title || overwrite) args.push(`--title=${this.title.value()}`);
     if (this.body() !== this.task.description || overwrite) args.push(`--description=${this.body()}`);
+    if (this.timeChanged()) args.push(this.timeArg());
     return [...args, String(this.task.id)];
   }
 
@@ -112,6 +149,8 @@ export class Modal {
     if (this.busy || this.ask || !this.title.value().trim()) return;
     if (this.task && !this.dirty()) return this.leave();
     if (!this.task) return this.perform("only", "add", () => ["add", `--description=${this.body()}`, "--", this.title.value()], cx);
+    // The time is nothing the agent has to know about.
+    if (!this.textChanged()) return this.perform("only", "edit", () => ["edit", this.timeArg(), String(this.task.id)], cx);
     this.request("edit", () => this.editArgs(false), cx);
   }
 
@@ -129,7 +168,7 @@ export class Modal {
   }
 
   perform(choice, kind, args, cx) {
-    const sent = { title: this.title.value(), body: this.body() };
+    const sent = { title: this.title.value(), body: this.body(), time: this.time?.value() };
     const command = args();
     this.busy = choice;
     this.error = null;
@@ -139,8 +178,11 @@ export class Modal {
         const { task } = await carryOut(choice, kind, command, this.task ?? {}, this.where);
         if (this.closed) return;
         if (kind === "status" || kind === "hold") await this.refresh(cx);
-        else if (kind === "delete" || (this.title.value() === sent.title && this.body() === sent.body)) return this.leave();
-        else this.task = task; // typed on while it was being saved: that is not saved yet
+        else if (kind === "delete" || (this.title.value() === sent.title && this.body() === sent.body && (this.time?.value() === sent.time || !this.timeChanged()))) return this.leave();
+        else { // typed on while it was being saved: that is not saved yet
+          this.task = task;
+          if (this.time) this.ownTime = sent.time.trim();
+        }
         this.ask = null;
       } catch (error) {
         if (error.code === 3) this.ask = { kind: "conflict" };
@@ -169,6 +211,8 @@ export class Modal {
           this.task = task;
           this.title.set_value(task.title);
           this.text.set_value(task.description);
+          this.time.set_value(this.ownTime);
+          this.askedAt = Date.now();
           this.ask = null;
         } catch (error) {
           this.error = error.message;
@@ -253,6 +297,8 @@ export class Modal {
       .child(Editor.new(this.text).font_family(settings().font_family ?? "JetBrains Mono").text_size(12.5).flex_1().min_h(0));
     const rendered = () => div().id("task-preview").flex_1().min_w(0).min_h(0).h_full().overflow_y_scrollbar().px(18).py(14).text_size(13.5)
       .child(text.trim() ? TextView.markdown("task-markdown", text).raw_html(false).selectable(true) : div().text_color(t.dim).child("Nothing to preview"));
+    const time = (height) => h_flex().id("time").flex_none().w(104).tooltip("Time worked, for example 1h 20m")
+      .child(Input.new(this.time).w_full().h(height).px(8).rounded(7).border_1().border_color(t.border).bg(t.background).text_size(12.5).text_color(t.foreground));
     const agent = task && this.agentButton();
     return v_flex().id("task-modal").track_focus(this.handle).size_full().min_h(0).bg(t.surface).text_size(13).text_color(t.foreground)
       .on_size_change((size, cx) => { if (size.width < NARROW !== this.width < NARROW) cx.notify(); this.width = size.width; })
@@ -266,11 +312,13 @@ export class Modal {
         .child(div().flex_none().text_color(t.dim).child(task ? `#${task.id}` : "New"))
         .child(Input.new(this.title).flex_1().min_w(0).h(32).px(8).rounded(7).border_1().border_color(t.border).bg(t.background).text_size(14).text_color(t.foreground))
         .when(Boolean(task), (el) => el.child(this.statusPicker()))
+        .when(Boolean(task) && !narrow, (el) => el.child(time(28)))
         .when(Boolean(agent), (el) => el.child(agent))
         .child(iconButton("close", "x", "Close", (_e, cx) => this.cancel(cx))))
       .when(narrow, (el) => el.child(h_flex().h(38).flex_none().px(18).gap(6).items_center()
         .child(button("write", "Write", (_e, cx) => { this.preview = false; cx.notify(); }, { kind: this.preview ? "quiet" : "plain", height: 26 }))
-        .child(button("preview", "Preview", (_e, cx) => { this.preview = true; cx.notify(); }, { kind: this.preview ? "plain" : "quiet", height: 26 }))))
+        .child(button("preview", "Preview", (_e, cx) => { this.preview = true; cx.notify(); }, { kind: this.preview ? "plain" : "quiet", height: 26 }))
+        .child(div().flex_1()).when(Boolean(task), (row) => row.child(time(26)))))
       .child(h_flex().flex_1().min_h(0).items_stretch()
         .when(!narrow || !this.preview, (el) => el.child(editor()))
         .when(!narrow, (el) => el.child(div().w(1).flex_none().bg(t.border)))

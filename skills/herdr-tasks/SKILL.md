@@ -51,3 +51,4 @@ EOF
 - **`#12` is the task's name**, not its place. It never changes and is never reused.
 - **Status** is `open`, `in_progress`, `hold` or `done`. `list` shows it in brackets; open tasks have none.
 - **`start`** also links the task to your session and terminal by itself, so the user can jump to you from the panel.
+- **Time worked** is tracked by itself. Do not set it with `edit --time` unless the user asks.

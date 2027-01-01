@@ -21,6 +21,8 @@ When an agent runs `herdr-tasks start 12`, the task goes in progress and remembe
 | `terminal` | `HC_TERMINAL_ID` | finding the pane, its status, and sending messages |
 | `pid`, `since` | `CLAUDE_PID`, the clock | telling this agent from a later one in the same terminal |
 | `seen` | a hash of the title and description | knowing whether the agent has the latest version |
+| `timed_from` | the clock | adding up the time worked since then |
+| `claude_dir` | `CLAUDE_CONFIG_DIR`, if set | finding the session file for that |
 
 In the panel this gives you:
 
@@ -42,6 +44,22 @@ The agent gets a short message in its terminal and reads the task again:
 ![The agent reads the changed task and updates its plan](images/told.png)
 
 If you choose not to tell it, the task says "Agent hasn't seen the latest edit" until you press Tell or the agent reads the task by itself. Nothing is sent to an agent that is waiting for your answer, because it could take the message as the answer.
+
+### Time worked
+
+Each task shows how long its agent has worked on it. The time runs in the panel while the agent works and stands still while it waits for you: after it has finished, at a question, or at a permission prompt. Done tasks keep their total, and working on a reopened task adds to it. You can change the time in the task dialog, or with `herdr-tasks edit 12 --time "1h 20m"`.
+
+Nothing has to run in the background. `herdr-tasks` reads the time from the session file Claude Code keeps in `~/.claude/projects` (or in `$CLAUDE_CONFIG_DIR`), and adds it to the task when its status changes. So there are limits:
+
+- It works only for Claude Code. For other agents you can enter the time by hand.
+- That file is not a documented format. If a new version changes it, the time stands still, and you are told when it could not be added.
+- A time you enter replaces the whole time, including what the agent worked while you were typing.
+- Outside Herdr.app, an open question or permission prompt counts until you answer it.
+- An agent with two tasks in progress gets the full time on both.
+- Time in which Claude's background agents work counts.
+- If you quit Claude Code in the middle of a turn and resume it within half an hour, the time between counts.
+- In auto mode, and in versions of Claude Code before about 2.1.349, a permission prompt can count as work if the task was started or finished in that same turn.
+- If the computer sleeps in the middle of a turn, that time may count.
 
 ## Install
 
@@ -75,6 +93,7 @@ herdr-tasks list                  # in order; --all includes done tasks
 herdr-tasks show 12
 herdr-tasks add "Fix login" -d "text"      # or -F file, -F - for standard input
 herdr-tasks edit 12 --title "New" -d "text"
+herdr-tasks edit 12 --time "1h 20m"        # time worked; also 90m, 45s, 1:20:00, or minutes; 0 clears it
 herdr-tasks move 12 --top         # --bottom, --before 7, --after 7 (also for add)
 herdr-tasks start 12              # in progress, linked to the agent that runs it
 herdr-tasks open 12               # also: hold 12, done 12
@@ -107,6 +126,7 @@ tasks:
 - The order is the priority. There is no other priority field.
 - `id` counts up and is never reused. A task you add by hand gets its id the next time the list is read.
 - `status` is `open`, `in_progress`, `hold` or `done`. A done task has the time in `done_at`.
+- `spent` is the time worked, in whole seconds. While a task is in progress, the time since `timed_from` is not in it yet.
 - Descriptions are markdown and always stay `|` blocks.
 - While a task is in progress, `worker` says which agent has it.
 

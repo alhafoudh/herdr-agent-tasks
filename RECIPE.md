@@ -17,7 +17,7 @@ A column, 360px by default, on `surface`, in 13px text:
 
 1. **Title row**, 42px, `chrome`: the `list-todo` icon, "Tasks" (semibold), the number of tasks not done in `dim`, and two 26px icon buttons: hide done tasks (`funnel`, on `selected` while they are hidden) and add (`plus`).
 2. **Current**, only while the focused pane's agent is working on a task: those tasks once more, on `chrome` under an 11px "Current" label, without the drag handle and agent line. It stays in view while the list scrolls; with more than two tasks it is 260px high and scrolls itself. The tasks are in the list as well.
-3. **Rows** with a `border` line between them, 10px above and below. From the left: a drag handle, the status icon in a 20px button, then the title (medium weight, one line) with `#12` in 12px `dim` at the right end and, while an agent is in focus, a 20px place for the play button. Below it up to two lines of the description as plain text, 12px `muted`.
+3. **Rows** with a `border` line between them, 10px above and below. From the left: a drag handle, the status icon in a 20px button, then the title (medium weight, one line) with the time worked (11px mono, `dim`, nothing when there is none) and `#12` in 12px `dim` at the right end and, while an agent is in focus, a 20px place for the play button. Below it up to two lines of the description as plain text, 12px `muted`.
 4. **Done tasks**, `dim` and struck through, below all others after a 24px gap, the one done last on top (`done_at`). They have no drag handle. In the file they keep their place, so opening one again puts it back where it was.
 5. **Agent line** in a task that has an agent, 26px on `raised`: a 7px status dot, `space / tab`, a word for the status, and an arrow.
 6. **Reminder**, 30px under the agent line (and in Current), when the agent has an older version: "Agent hasn't seen the latest edit" or "Agent doesn't know it's on hold", with a Tell button.
@@ -26,7 +26,7 @@ Status icons: circle in `ansi3` yellow (open), clock in `ansi4` blue (in progres
 
 Empty states are centered: "Loading tasks…", "No tasks yet" with the path and an add button, "All tasks are done", "Couldn't read the tasks" with the message and line, "herdr-tasks is not installed".
 
-**The task dialog**, 960 × 600: number, title field, status picker, agent button and close in a 53px bar; the markdown source on `background` on the left, the rendered text on the right; Delete, Cancel and Save in a 53px footer. Under 760px it shows one side at a time with Write and Preview buttons. A question replaces the footer, on `raised`.
+**The task dialog**, 960 × 600: number, title field, status picker, a 104px time field (not for a new task), agent button and close in a 53px bar; the markdown source on `background` on the left, the rendered text on the right; Delete, Cancel and Save in a 53px footer. Under 760px it shows one side at a time with Write and Preview buttons, and the time field is in their row. A question replaces the footer, on `raised`.
 
 **The hold and delete question** from the list is a dialog of its own, 560 × 132. **The status menu** is a 190px popup.
 
@@ -51,6 +51,8 @@ What the agent line shows, and what you can do:
   - `The user changed task #12 "Fix login redirect". Run "herdr-tasks show 12" to see it.`
   - `The user put task #12 "Fix login redirect" on hold. Stop working on it.`
   - `The user deleted task #12 "Fix login redirect". Stop working on it.`
+- **Time.** A timed task shows `1h 04m 07s`, any other `1h 04m`, or `45s` under a minute. While its agent is working, the panel adds the seconds since the last load, or since the agent began if that was later. Otherwise the time stands still. When the agent's status changes, the list is loaded again 1.5 s later for the exact time; a reload never takes the shown time back by one or two seconds. The one-second timer redraws only while the panel is visible and a listed task is running, because each redraw is one of the whole window. It never writes to the file.
+- **Editing the time.** The field in the dialog runs too, until the user is in it or has changed it. A changed time alone is saved without asking about the agent, an unchanged one is never sent, and an empty one clears it.
 - **Resuming.** "Agent gone" comes with Resume, which runs `claude --resume <session>` in a new tab, in the folder the agent worked in.
 - **In the dialog** `cmd-s` or `ctrl-s` saves and Esc cancels, asking when there are unsaved changes. If the task was changed meanwhile, Save offers Overwrite or Load the new version.
 
@@ -68,17 +70,31 @@ What the agent line shows, and what you can do:
 
 `bin/herdr-tasks`, Python 3.8+ with PyYAML in `vendor/`. The mod always passes `--json`:
 
-- `list --all` returns `{ path, dir, notes, tasks }`. `path` is null when there is no file yet. A task is `{ id, title, status, description, rev, worker, done_at }`.
+- `list --all` returns `{ path, dir, notes, tasks }`. `path` is null when there is no file yet. A task is `{ id, title, status, description, rev, worker, done_at, spent, timed }`. `spent` is the seconds worked until now, `timed` whether the clock is on and can be read.
 - `show ID`, `add TITLE`, `edit ID`, `move ID`, `open ID`, `start ID`, `hold ID` and `done ID` return `{ path, notes, task }`. `rm ID` returns the deleted task the same way.
-- `add` and `edit` take `--description`; `add` and `move` take `--top`, `--bottom`, `--before ID` or `--after ID`; `edit` takes `--title` and `--expect REV`.
+- `add` and `edit` take `--description`; `add` and `move` take `--top`, `--bottom`, `--before ID` or `--after ID`; `edit` takes `--title`, `--time` (`1h 20m`, `90m`, `45s`, `1:20:00`, minutes, or 0) and `--expect REV`.
 - `start --no-worker` sets the status without an agent, for a status chosen in the panel. `told ID` records that the agent knows the task as it is now.
 - An error is `{ "error": { code, message, line } }`, with the same exit code: 1 error, 2 wrong usage, 3 changed since `--expect`, 4 no such task.
 
-The file is `next_id` and a list of `tasks` with `id`, `title`, `status` (`open`, `in_progress`, `hold`, `done`), `done_at`, `worker` and `description`. The order in the file is the order in the panel. Every change locks the folder with `flock`, reads the file again, writes a temporary file and renames it over the old one.
+The file is `next_id` and a list of `tasks` with `id`, `title`, `status` (`open`, `in_progress`, `hold`, `done`), `done_at`, `spent`, `worker` and `description`. The order in the file is the order in the panel. Every change locks the folder with `flock`, reads the file again, writes a temporary file and renames it over the old one.
 
 ### Which agent has a task
 
 `start` stores a `worker` from the environment of the agent that runs it: `agent` (`AI_AGENT` up to the first `_`), `session` (`CLAUDE_CODE_SESSION_ID`), `terminal` (`HC_TERMINAL_ID`), `pid` (`CLAUDE_PID`), `dir`, `since` and `seen`. `rev` is the first 8 characters of the SHA-1 of title, a NUL and description. The agent has the latest version while `seen` equals `rev`, which `show` sets when that agent runs it. `open` and `done` remove the worker. `hold` keeps it until the agent knows. `start` refuses a held task.
+
+### How time is counted
+
+For Claude Code, `start` also sets `worker.timed_from`, and `worker.claude_dir` when `CLAUDE_CONFIG_DIR` is set, because the panel doesn't have the agent's environment. `done`, `hold`, `open` and another `start` work out the seconds since then and add them to `spent`, in the same write. `edit --time` replaces `spent` and sets `timed_from` to now. Neither is part of `rev`.
+
+`clock.py` gets the seconds from `projects/*/<session>.jsonl` in `claude_dir` or `~/.claude`. It searches backwards for the last turn that ended before `timed_from` and reads from there, since files can be tens of megabytes and the list is loaded every 5 s.
+
+- A turn begins with a prompt and ends with a `turn_duration` record, an interrupt or an API error. Its `durationMs` leaves out questions and permission prompts, so a turn that lies wholly after `timed_from` counts at most that.
+- In a turn that is counted only in part, take out the time from an `AskUserQuestion` or `ExitPlanMode` call to its result. In the modes that ask (`default`, `acceptEdits`, `plan`), also take out the time from a tool call to its `call-started` record, unless another command is running.
+- While a turn with `pendingBackgroundAgentCount` is followed by another, `durationMs` goes on from the earlier one.
+- A turn without an end goes on until now while the agent works. If it waits, it goes on until `status_ms` from `hc get`; if its process is gone, until the last record.
+- A prompt without an answer yet counts once `hc get` says the agent is working. Otherwise it may be a local command such as `/model`.
+- More than 30 minutes without a record before a prompt in such a turn are taken out: Claude was quit in mid-turn and resumed.
+- If the file is missing or says nothing it understands, `timed` is false, `spent` stays as it was, and settling adds a note, which the panel shows as a notification.
 
 ### The skill
 
@@ -108,6 +124,7 @@ The file is `next_id` and a list of `tasks` with `id`, `title`, `status` (`open`
 - `hc send` always presses Enter. To only fill in a prompt, use `hc keys`, which knows letters, digits and little punctuation (no `#`, quotes or accents, capitals as `shift+w`), and has no check of its own for a blocked agent.
 - Take quotes, backticks, `$`, `\` and `!` out of a title before it goes into a message, in case a shell gets it after all.
 - `hc send` waits while you have a draft in that terminal, up to a minute. Send from the panel, not from the dialog, which is closed by then.
+- Claude Code writes a question to its session file only once it is answered, and `call-started` not for every command (not for `sleep`, for one). So the file alone can't tell that an agent is waiting right now; Herdr can.
 - A resumed session runs in another terminal. It is found by its session id in the terminal's `argv`.
 - Herdr closes a dialog on Esc before `on_key_down` sees it. To ask about unsaved text first, bind `escape` with `cx.bind_keys` in a `key_context` of your own.
 - Build a command's arguments when the question is answered, not when it is asked: the text can still be edited in between.
@@ -126,5 +143,6 @@ The file is `next_id` and a list of `tasks` with `id`, `title`, `status` (`open`
 - Dragging the last row to the top puts it first in `herdr-tasks list`, also when done tasks sit in between in the file.
 - `herdr-tasks start 1` run by an agent shows its place and status, and clicking that focuses its pane.
 - Save and tell delivers one message, to a working agent and to one that has finished and that you have looked at. The agent runs `herdr-tasks show 1` and the reminder goes away.
+- The time of a task runs while its agent works, stands still while it asks something, and is the same after `done`. `tasks.yml` does not change in between.
 - While the agent asks for permission, nothing is typed and Tell is off.
 - After quitting the agent, the task says "Agent gone" and nothing can be sent to the shell left in that terminal.

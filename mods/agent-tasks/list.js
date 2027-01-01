@@ -2,9 +2,9 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { checking, focused, layout, notify, openOverlay, panes, spaces, theme, watchFolder, window } from "herdr";
+import { checking, focused, layout, notify, openOverlay, panes, settings, spaces, theme, watchFolder, window } from "herdr";
 import { changed, deliver, focusedAgent, jump, look, nextChange, prefill, resume, stateOf, tasks, tellKey, tellLater, telling } from "./api.js";
-import { currentTasks, dropTarget, excerpt, groups, moveArgs, needsTelling } from "./logic.js";
+import { currentTasks, dropTarget, duration, excerpt, groups, moveArgs, needsTelling, shownSpent, steady, ticking } from "./logic.js";
 import { openMenu } from "./menu.js";
 import { agentWord, button, dot, icon, iconButton, statusIcon, stop } from "./ui.js";
 
@@ -45,6 +45,7 @@ export class List {
     Object.assign(this, {
       at: null, reply: null, error: null, seen: {}, hideDone: localStorage.getItem("hide-done") === "1",
       loadedAt: 0, loading: null, again: false, run: 0, drag: null, rects: {}, goneAt: {}, watch: null, width: 360,
+      askedAt: 0, shown: {}, working: "",
     });
     this.scroll = ScrollHandle.new();
     if (checking()) return;
@@ -54,6 +55,17 @@ export class List {
       if (!visible() || this.drag) return;
       const place = here();
       if (place && (!same(place, this.at) || (!this.loading && Date.now() - this.loadedAt > POLL))) this.load(cx);
+      // An agent that stops or goes on: the exact time replaces the one counted here. A bit
+      // later, because an answered question is in Claude's file only after Herdr knows of it.
+      const working = this.timed().map((t) => `${t.id}:${this.state(t).status}`).join();
+      if (working !== this.working) {
+        this.working = working;
+        this.loadedAt = Date.now() - POLL + 1500;
+      }
+    });
+    // Every redraw is one of the whole window, so only while there is a second to show.
+    cx.timer.every(1000, (cx) => {
+      if (visible() && !this.drag && this.timed().some((t) => ticking(t, this.state(t)))) cx.notify();
     });
     cx.spawn(async (cx) => {
       for (;;) {
@@ -84,7 +96,7 @@ export class List {
     this.again = false;
     cx.spawn(async (cx) => {
       let reply = null, error = null;
-      const seen = {};
+      const seen = {}, askedAt = Date.now();
       try {
         reply = { ...await tasks(["list", "--all"], place), on: place.on };
         await Promise.all(reply.tasks.filter((t) => t.worker).map(async (t) => { seen[t.id] = await look(t.worker, place.on); }));
@@ -97,7 +109,7 @@ export class List {
       if (this.drag) return;
       if (this.again) return this.load(cx);
       const moved = reply?.path !== this.reply?.path;
-      Object.assign(this, { reply, error, seen });
+      Object.assign(this, { reply, error, seen, askedAt });
       if (moved) this.scroll.scroll_to_item(0);
       this.follow(cx);
       this.forgetGone(cx);
@@ -111,6 +123,18 @@ export class List {
 
   state(task) {
     return stateOf(task, this.where(), this.seen[task.id]);
+  }
+
+  timed() {
+    return this.reply ? this.reply.tasks.filter((t) => t.timed) : [];
+  }
+
+  // The time worked on a task, as text.
+  time(task) {
+    const spent = shownSpent(task, this.state(task), this.askedAt, Date.now());
+    if (!task.timed) return duration(spent, false);
+    const key = `${this.reply.dir} ${task.id} ${task.worker.timed_from}`;
+    return duration(this.shown[key] = steady(this.shown[key], spent), true);
   }
 
   // Reloads as soon as the file changes. Only for this machine; others are polled.
@@ -261,7 +285,7 @@ export class List {
     const t = theme(), held = task.status === "hold", done = task.status === "done", drag = current ? null : this.drag;
     // Two lines of about 6 px characters, beside the 64 px of handle, icon and padding.
     const text = excerpt(task.description, Math.max(40, Math.floor((this.width - 64) / 6) * 2 - 8)), agent = task.worker ? this.agentLines(task, held, current) : [];
-    const target = current ? null : focusedAgent();
+    const target = current ? null : focusedAgent(), time = this.time(task);
     const above = drag?.target?.before === task.id, below = Boolean(drag?.target?.bottom) && last;
     const mark = (el) => el.absolute().left(8).right(8).h(2).rounded(1).bg(t.accent);
     return h_flex().id(`task-${task.id}`).relative().flex_none().w_full().items_start().pl(6).pr(12).py(10).gap(6)
@@ -281,6 +305,7 @@ export class List {
         .child(h_flex().gap(8).items_center()
           .child(div().flex_1().min_w(0).truncate().font_medium().text_color(held || done ? t.dim : t.foreground)
             .when(done, (el) => el.line_through()).child(task.title))
+          .when(Boolean(time), (el) => el.child(div().flex_none().text_size(11).font_family(settings().font_family ?? "JetBrains Mono").text_color(t.dim).child(time)))
           .child(div().flex_none().text_size(12).text_color(t.dim).child(`#${task.id}`))
           .when(Boolean(target), (el) => el.child(this.handOver(task, target))))
         .when(Boolean(text), (el) => el.child(div().mt(2).text_size(12).text_color(held || done ? t.dim : t.muted).line_height("17px").max_h(34).overflow_hidden().child(text)))

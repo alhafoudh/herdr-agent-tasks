@@ -4,12 +4,13 @@ import argparse
 import json
 import os
 import sys
+from datetime import datetime
 
-from . import store, worker
+from . import clock, store, worker
 from .store import TaskError
 
 SKILL = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", "..", "skills", "herdr-tasks"))
-TEXT_OPTIONS = {"-d": "--description", "--description": "--description", "--title": "--title"}
+TEXT_OPTIONS = {"-d": "--description", "--description": "--description", "--title": "--title", "--time": "--time"}
 
 
 # Arguments
@@ -61,9 +62,10 @@ def _parser():
     with_description(add)
     with_position(add, required=False)
 
-    edit = with_id(command("edit", _edit, "Change the title or description."))
+    edit = with_id(command("edit", _edit, "Change the title, the description or the time worked."))
     edit.add_argument("--title")
     with_description(edit)
+    edit.add_argument("--time", help="time worked so far: 1h 20m, 90m, 45s, 1:20:00, or minutes")
     edit.add_argument("--expect", metavar="REV", help="refuse if the task has changed since this rev")
 
     with_position(with_id(command("move", _move, "Change the place of a task in the list.")), required=True)
@@ -133,12 +135,45 @@ class _Place:
 
 
 def _public(task):
+    seconds = _unsettled(task)
     return {
         "id": task["id"], "title": task["title"], "status": task["status"],
         "description": store.clean_description(task.get("description")),
         "rev": _rev(task), "worker": task.get("worker"),
         "done_at": task.get("done_at") or None if task["status"] == "done" else None,
+        # A clock that cannot be read is off, so that nobody counts on from here.
+        "spent": task.get("spent", 0) + (seconds or 0), "timed": _timed(task) and seconds is not None,
     }
+
+
+# Time worked: `spent` in the file, and what the agent has worked since `timed_from`
+
+def _timed(task):
+    return "timed_from" in (task.get("worker") or {})
+
+
+def _unsettled(task):
+    """Seconds that are not in `spent` yet. None when they cannot be worked out."""
+    if not _timed(task):
+        return 0
+    who = task["worker"]
+    try:
+        start = datetime.fromisoformat(who["timed_from"]).astimezone()
+        # The panel and other agents do not have this agent's environment.
+        path = clock.find(who["session"], dict(os.environ, CLAUDE_CONFIG_DIR=who.get("claude_dir") or ""))
+    except (KeyError, TypeError, ValueError, OSError):
+        return None
+    return path and clock.worked(path, start, *worker.working_until(who))
+
+
+def _settle(task):
+    """Stops the clock and adds its time. Returns what the user should know."""
+    seconds = _unsettled(task)
+    if _timed(task):
+        del task["worker"]["timed_from"]
+    if seconds:
+        task["spent"] = task.get("spent", 0) + seconds
+    return ["The time worked on #%d could not be read, so it was not added." % task["id"]] if seconds is None else []
 
 
 def _rev(task):
@@ -147,7 +182,8 @@ def _rev(task):
 
 def _line(task):
     mark = "" if task["status"] == "open" else "[%s] " % task["status"].replace("_", " ")
-    return "#%d %s%s" % (task["id"], mark, task["title"])
+    time = " (%s)" % clock.brief(task["spent"]) if task["spent"] else ""
+    return "#%d %s%s%s" % (task["id"], mark, task["title"], time)
 
 
 def _title(text):
@@ -188,9 +224,9 @@ def _put(doc, task, args):
 def _list(place, args):
     doc = place.read()
     tasks = [t for t in doc.tasks if args.all or t["status"] != "done"]
+    tasks = [_public(t) for t in tasks]
     text = doc.notes + ([_line(t) for t in tasks] or ["No tasks."])
-    return {"path": place.found, "dir": place.dir, "notes": doc.notes,
-            "tasks": [_public(t) for t in tasks]}, "\n".join(text)
+    return {"path": place.found, "dir": place.dir, "notes": doc.notes, "tasks": tasks}, "\n".join(text)
 
 
 def _show(place, args):
@@ -227,9 +263,13 @@ def _add(place, args):
 
 def _edit(place, args):
     description = _description(args)
-    if args.title is None and description is None:
-        raise TaskError("Give a new --title or description.", code=2)
+    if args.title is None and description is None and args.time is None:
+        raise TaskError("Give a new --title, description or --time.", code=2)
     title = None if args.title is None else _title(args.title)
+    try:
+        spent = None if args.time is None else clock.parse(args.time)
+    except ValueError as e:
+        raise TaskError(str(e), code=2)
 
     def fn(_doc, task):
         before = _rev(task)
@@ -243,6 +283,12 @@ def _edit(place, args):
         # An agent's own edit is known to it, unless it missed one before.
         if who and worker.is_caller(who, os.environ) and who.get("seen") == before:
             who["seen"] = _rev(task)
+        if spent is not None:
+            task["spent"] = spent
+            if not spent:
+                del task["spent"]
+            if _timed(task):
+                who["timed_from"] = store.now()
 
     reply = place.change_task(args, fn)
     return reply, "Saved " + _line(reply["task"])
@@ -269,13 +315,19 @@ def _status(status):
                     raise TaskError("Task #%d is on hold. Open it first." % task["id"])
                 if who and not worker.is_caller(who, os.environ):
                     notes.append("Was in progress by %s." % worker.name(who))
+                notes += _settle(task)
                 task["status"] = status
                 task.pop("done_at", None)
                 task.pop("worker", None)
                 me = None if args.no_worker else worker.current(os.environ, os.getcwd())
                 if me:
                     task["worker"] = dict(me, seen=_rev(task))
+                    if me.get("agent") == "claude-code" and me.get("session"):
+                        task["worker"]["timed_from"] = me["since"]
+                        if os.environ.get("CLAUDE_CONFIG_DIR"):
+                            task["worker"]["claude_dir"] = os.path.abspath(os.environ["CLAUDE_CONFIG_DIR"])
                 return notes
+            notes += _settle(task)
             if status != "done":
                 task.pop("done_at", None)
             elif task["status"] != "done" or not task.get("done_at"):

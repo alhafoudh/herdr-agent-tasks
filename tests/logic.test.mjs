@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 
 // Loaded as text: the mod folder has no package.json saying these are modules.
 const source = readFileSync(new URL("../mods/agent-tasks/logic.js", import.meta.url), "utf8");
-const { excerpt, agentState, needsTelling, dropTarget, moveArgs, message, question, sendArgs, promptKeys, canPrompt, currentTasks, groups } =
+const { excerpt, agentState, needsTelling, dropTarget, moveArgs, message, question, sendArgs, promptKeys, canPrompt, currentTasks, groups, shownSpent, steady, duration, noteTitle } =
   await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 
 const since = "2026-12-26T21:40:09+01:00", at = Date.parse(since);
@@ -203,4 +203,46 @@ test("sendArgs never types into something that is not a ready agent", () => {
   const shell = agentState(worker, world({ agents: [] })), checking = agentState(worker, world({ terminals: {} }));
   for (const state of [blocked, gone, shell, checking, agentState(null, world()), agentState(worker, world({ agents: [agent("error")] }))])
     assert.equal(sendArgs(state, "hi"), null);
+});
+
+test("shownSpent ticks only while the agent works", () => {
+  const task = { spent: 60, timed: true }, working = { kind: "live", status: "working", since: 0 };
+  assert.equal(shownSpent(task, working, 10_000, 15_900), 65);
+  assert.equal(shownSpent(task, { ...working, since: null }, 10_000, 15_900), 65);
+  assert.equal(shownSpent(task, { ...working, since: 13_000 }, 10_000, 15_900), 62); // began after the load
+  const blocked = { kind: "blocked", status: "blocked" };
+  assert.equal(shownSpent(task, { ...blocked, since: 9_000 }, 10_000, 15_900), 60);
+  assert.equal(shownSpent(task, { ...blocked, since: 14_000 }, 10_000, 15_900), 64); // worked on after the load
+  assert.equal(shownSpent(task, { kind: "live", status: "done", since: 14_000 }, 10_000, 15_900), 64);
+  assert.equal(shownSpent(task, { kind: "live", status: "idle", since: null }, 10_000, 15_900), 60);
+  assert.equal(shownSpent(task, { kind: "gone" }, 10_000, 15_900), 60);
+  assert.equal(shownSpent({ spent: 60, timed: false }, working, 10_000, 15_900), 60);
+  assert.equal(shownSpent(task, working, 10_000, 9_000), 60); // the computer's clock was set back
+  assert.equal(shownSpent({}, working, 10_000, 15_900), 0); // from an older herdr-tasks
+});
+
+test("noteTitle: only notes the user has to know of are shown", () => {
+  assert.equal(noteTitle("Two tasks had the number 3, one is now #7."), "A task got a new number");
+  assert.equal(noteTitle("The time worked on #1 could not be read, so it was not added."), "Time not added");
+  assert.equal(noteTitle("Was in progress by claude-code (t7)."), null);
+});
+
+test("steady: what is shown does not jump", () => {
+  assert.equal(steady(65, 64), 65); // a reload brings whole seconds
+  assert.equal(steady(65, 40), 40); // the exact time is a lot less
+  assert.equal(steady(65, 70), 70);
+  assert.equal(steady(undefined, 60), 60); // nothing shown before
+});
+
+test("agentState says since when the agent does what it does", () => {
+  assert.equal(agentState(worker, world({ agents: [{ ...agent(), since: 7 }] })).since, 7);
+  assert.equal(agentState(worker, world()).since, null);
+});
+
+test("duration", () => {
+  for (const [s, short, long] of [[0, "", ""], [45, "45s", "45s"], [247, "4m", "4m 07s"], [720, "12m", "12m 00s"],
+    [3847, "1h 04m", "1h 04m 07s"], [360000, "100h 00m", "100h 00m 00s"]]) {
+    assert.equal(duration(s, false), short);
+    assert.equal(duration(s, true), long);
+  }
 });

@@ -29,7 +29,7 @@ export function agentState(worker, world) {
     const now = world.terminals[terminal];
     if (now === undefined) return { kind: "checking", terminal, label: place(agent), canResume };
     if (!now || !isWorker(worker, now, terminal === first)) continue;
-    return { kind: agent.status === "blocked" ? "blocked" : "live", terminal, label: place(agent), status: agent.status, canResume };
+    return { kind: agent.status === "blocked" ? "blocked" : "live", terminal, label: place(agent), status: agent.status, since: agent.since ?? null, canResume };
   }
   return { kind: "gone", canResume };
 }
@@ -67,6 +67,39 @@ export function groups(list) {
 // The tasks the agent in terminal `address` is working on. `stateOf` gives a task's agentState.
 export function currentTasks(list, stateOf, address) {
   return address ? list.filter((t) => t.status === "in_progress" && t.worker && stateOf(t).terminal === address) : [];
+}
+
+// Whether a task's time goes up now: its clock is on and its agent works.
+export function ticking(task, state) {
+  return Boolean(task.timed) && state.kind === "live" && state.status === "working";
+}
+
+// The seconds to show for a task that was loaded at `loadedAt`. Times are in milliseconds.
+export function shownSpent(task, state, loadedAt, now) {
+  const since = state.since ?? 0;
+  // An agent that stopped after the load worked until then.
+  const more = ticking(task, state) ? now - Math.max(loadedAt, since) : task.timed ? since - loadedAt : 0;
+  return (task.spent ?? 0) + Math.floor(Math.max(0, more) / 1000);
+}
+
+// The same after `before` was shown: a reload brings whole seconds, which must not take it
+// back by one.
+export function steady(before, spent) {
+  return before > spent && before - spent <= 2 ? before : spent;
+}
+
+// The title to show a note from herdr-tasks under, or null for one the user need not see.
+export function noteTitle(note) {
+  if (/^Two tasks/.test(note)) return "A task got a new number";
+  return /could not be read/.test(note) ? "Time not added" : null;
+}
+
+// "1h 04m 07s", or without the seconds from one minute on. Nothing for no time.
+export function duration(seconds, withSeconds) {
+  const two = (n) => String(n).padStart(2, "0"), h = Math.floor(seconds / 3600), m = Math.floor(seconds / 60) % 60, s = seconds % 60;
+  if (!seconds) return "";
+  if (seconds < 60) return `${s}s`;
+  return (h ? `${h}h ${two(m)}m` : `${m}m`) + (withSeconds ? ` ${two(s)}s` : "");
 }
 
 // Where a dragged row would land. `rows` are the visible ones, top to bottom; null

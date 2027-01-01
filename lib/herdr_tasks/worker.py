@@ -1,5 +1,10 @@
 """Which agent is working on a task: its session and its Herdr terminal."""
 
+import json
+import os
+import subprocess
+from datetime import datetime
+
 from . import store
 
 
@@ -28,6 +33,27 @@ def moved(worker, env):
     """Whether the caller's session now runs in another terminal or process: it was resumed."""
     now = {"terminal": env.get("HC_TERMINAL_ID"), "pid": env.get("CLAUDE_PID")}
     return any(value and value != worker.get(key) for key, value in now.items())
+
+
+def working_until(worker):
+    """Until when the agent has been working: now, or the moment it began to wait for the user.
+    None when it does not run any more. And whether it is known to work now."""
+    try:
+        os.kill(int(worker["pid"]), 0)
+    except PermissionError:
+        pass
+    except (KeyError, TypeError, ValueError, OverflowError, OSError):
+        return None, False
+    now = datetime.now().astimezone()
+    try:
+        reply = subprocess.run(["hc", "get", worker["terminal"], "--json"], timeout=3,
+                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        terminal = json.loads(reply.stdout)
+        if terminal["status"]["state"] == "working":
+            return now, True
+        return min(now, datetime.fromtimestamp(terminal["status_ms"] / 1000).astimezone()), False
+    except (KeyError, TypeError, ValueError, OverflowError, OSError, subprocess.SubprocessError):
+        return now, False  # not in Herdr
 
 
 def name(worker):
